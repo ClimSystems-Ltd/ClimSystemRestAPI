@@ -71,7 +71,6 @@ Requires repository variables for the remote state backend:
 The deploy workflows read these Terraform outputs from the same state:
 - `acr_name`
 - `resource_group_name`
-- `frontend_container_app_name`
 - `restapi_container_app_name`
 
 Terraform also outputs the restapi/frontend app IDs for troubleshooting and future automation.

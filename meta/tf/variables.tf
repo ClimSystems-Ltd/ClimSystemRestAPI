@@ -39,9 +39,6 @@ variable "restapi_container_app_name" {
   type = string
 }
 
-variable "frontend_container_app_name" {
-  type = string
-}
 
 variable "environment_name" {
   type = string
