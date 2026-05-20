@@ -156,6 +156,8 @@ venv/
 ENV/
 env.bak/
 venv.bak/
+!meta/env/
+!meta/env/*.tfvars
 
 # Spyder project settings
 .spyderproject
