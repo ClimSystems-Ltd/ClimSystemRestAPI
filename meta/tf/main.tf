@@ -97,8 +97,8 @@ module "restapi_container_app" {
     SENDGRID_API_KEY           = module.keyvault.secrets["SENDGRID_API_KEY"]
   }
   environment_variables = var.backend_container_app_environment_variables
-  target_port = 3001
-  external_enabled = false
+  target_port = 8000
+  external_enabled = true
   depends_on = [module.keyvault]
 }
 
