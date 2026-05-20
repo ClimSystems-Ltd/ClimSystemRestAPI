@@ -12,6 +12,8 @@ tfstate_resource_group = "climsys-tf-qa"
 tfstate_storage_account = "climsystfstorageqa"
 tfstate_container_name = "tfstate"
 tfstate_key = "restapi-qa.tfstate"
+file_storage_account_name = "climsystemdataqa
+file_storage_container_name = "climsystemdatafileqa"
 
 # Backend container app non-sensitive environment variables
 backend_container_app_environment_variables = {

@@ -23,6 +23,12 @@ resource "azurerm_container_app_environment" "env" {
 
 locals {
   container_app_environment_id = var.create_environment ? azurerm_container_app_environment.env[0].id : var.container_app_environment_id
+  blob_environment_variables = merge(
+    var.environment_variables,
+    var.azure_storage_account_url != "" ? {
+      AZURE_STORAGE_ACCOUNT_URL = var.azure_storage_account_url
+    } : {}
+  )
 }
 
 # =====================================================================
@@ -59,7 +65,7 @@ resource "azurerm_container_app" "this" {
 
   # Configure to use the pre-created user-assigned managed identity
   identity {
-    type         = "UserAssigned"
+    type         = "SystemAssigned, UserAssigned"
     identity_ids = [azurerm_user_assigned_identity.app_identity.id]
   }
 
@@ -83,7 +89,7 @@ resource "azurerm_container_app" "this" {
 
       # Dynamically load plain env vars
       dynamic "env" {
-        for_each = var.environment_variables
+        for_each = local.blob_environment_variables
         content {
           name  = env.key
           value = env.value
@@ -139,4 +145,9 @@ output "id" {
 output "principal_id" {
   description = "Principal ID of the user-assigned managed identity bound to the app"
   value       = azurerm_user_assigned_identity.app_identity.principal_id
+}
+
+output "system_principal_id" {
+  description = "Principal ID of the system-assigned managed identity bound to the app"
+  value       = azurerm_container_app.this.identity[0].principal_id
 }

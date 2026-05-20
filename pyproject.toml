@@ -14,6 +14,8 @@ dependencies = [
   "pydantic-settings>=2.3.0",
   "sqlalchemy>=2.0.30",
   "alembic>=1.13.0",
+  "azure-storage-blob>=12.20.0",
+  "azure-identity>=1.17.0",
 ]
 
 [project.optional-dependencies]

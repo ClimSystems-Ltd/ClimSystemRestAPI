@@ -41,6 +41,16 @@ variable "keyvault_name" {
   type = string
 }
 
+variable "file_storage_account_name" {
+  type    = string
+  default = "climsystemdata"
+}
+
+variable "file_storage_container_name" {
+  type    = string
+  default = "climsystemdata"
+}
+
 variable "restapi_container_app_name" {
   type = string
 }

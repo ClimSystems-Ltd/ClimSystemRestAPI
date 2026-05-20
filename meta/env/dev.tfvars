@@ -9,6 +9,8 @@ create_acr_resource_group = false
 create_acr = false
 keyvault_name       = "restapikv-dev"
 restapi_container_app_name  = "restapi-dev"
+file_storage_account_name = "climsystemdatadev"
+file_storage_container_name = "climsystemdatafiledev"
 
 environment_name    = "restapi-app-env-dev"
 tfstate_resource_group = "climsys-tf-dev"

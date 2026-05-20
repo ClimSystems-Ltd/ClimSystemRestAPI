@@ -70,3 +70,9 @@ variable "environment_variables" {
   type        = map(string)
   default     = {}
 }
+
+variable "azure_storage_account_url" {
+  description = "Azure Blob Storage account endpoint URL for file reads"
+  type        = string
+  default     = ""
+}
