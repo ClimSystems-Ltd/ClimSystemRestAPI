@@ -148,8 +148,6 @@ jobs:
         run: |
           set -o pipefail
           set +e
-          
-          export TF_LOG=TRACE
           terraform plan -input=false -var-file="${TFVARS_FILE}" -no-color > tfplan.txt 2>&1
           plan_exit_code=$?
           set -e
