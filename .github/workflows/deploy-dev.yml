@@ -272,8 +272,7 @@ jobs:
           echo "Changed files count: $(echo "$CHANGED" | grep -cve '^$' || true)"
           echo "$CHANGED" > changed.txt
 
-          backend=false
-          frontend=false
+          restapi=false
           meta=false
           workflow=false
           if echo "$CHANGED" | grep -qE '^climsystemRestAPI/'; then restapi=true; fi
