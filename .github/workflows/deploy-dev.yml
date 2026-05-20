@@ -7,7 +7,6 @@ on:
       - 'meta/tf/**'
       - 'meta/env/**'
       - 'climsystemRestAPI/**'
-      - 'backend/**'
       - '.github/workflows/deploy-dev.yml'
       - '.github/workflows/deploy-container-app.yml'
   pull_request:
