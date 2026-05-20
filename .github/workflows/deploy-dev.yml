@@ -1,0 +1,311 @@
+name: Deploy Climsystem Infrastructure
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'meta/tf/**'
+      - 'meta/env/**'
+      - 'climsystemRestAPI/**'
+      - 'backend/**'
+      - '.github/workflows/deploy-dev.yml'
+      - '.github/workflows/deploy-container-app.yml'
+  pull_request:
+    branches: [master]
+    paths:
+      - 'meta/tf/**'
+  workflow_dispatch:
+    inputs:
+      target_env:
+        description: Deployment environment
+        required: false
+        default: dev
+        type: choice
+        options:
+          - dev
+          - qa
+          - prod
+
+permissions:
+  contents: read
+
+env:
+  TF_VERSION: "1.8.0"
+  TARGET_ENV: ${{ github.event_name == 'workflow_dispatch' && inputs.target_env || 'dev' }}
+  TFSTATE_KEY: ${{ format('restapi-{0}.tfstate', github.event_name == 'workflow_dispatch' && inputs.target_env || 'dev') }}
+  TFVARS_FILE: ${{ format('../env/{0}.tfvars', github.event_name == 'workflow_dispatch' && inputs.target_env || 'dev') }}
+
+jobs:
+  terraform-plan:
+    runs-on: ubuntu-latest
+    name: Terraform Plan (Dev)
+    outputs:
+      plan-exit-code: ${{ steps.tf-plan.outputs.exitcode }}
+      # FIX: Inlined the calculation because env is not available in job outputs
+      tfstate-key: ${{ format('restapi-{0}.tfstate', github.event_name == 'workflow_dispatch' && inputs.target_env || 'dev') }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Azure CLI Login (Service Principal)
+        uses: azure/login@v1
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+      - name: Extract Service Principal credentials
+        run: |
+          $creds = '${{ secrets.AZURE_CREDENTIALS }}' | ConvertFrom-Json
+          echo "ARM_CLIENT_ID=$($creds.clientId)" >> $env:GITHUB_ENV
+          echo "ARM_CLIENT_SECRET=$($creds.clientSecret)" >> $env:GITHUB_ENV
+          echo "ARM_SUBSCRIPTION_ID=$($creds.subscriptionId)" >> $env:GITHUB_ENV
+          echo "ARM_TENANT_ID=$($creds.tenantId)" >> $env:GITHUB_ENV
+        shell: pwsh
+
+      - name: Register Azure provider namespaces
+        run: |
+          az provider register --namespace Microsoft.KeyVault --wait
+        working-directory: ./meta/tf
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v2
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+
+      - name: Load TFState backend config from tfvars
+        run: |
+          tfvars_path="../env/${{ github.event_name == 'workflow_dispatch' && inputs.target_env || 'dev' }}.tfvars"
+          get_val() {
+            grep -E "^\s*$1\s*=" "$tfvars_path" | head -n1 | cut -d'=' -f2- | sed 's/^[[:space:]]*//;s/[[:space:]]*$//;s/^"//;s/"$//'
+          }
+          echo "TFSTATE_RESOURCE_GROUP=$(get_val tfstate_resource_group)" >> $GITHUB_ENV
+          echo "TFSTATE_STORAGE_ACCOUNT=$(get_val tfstate_storage_account)" >> $GITHUB_ENV
+          echo "TFSTATE_CONTAINER_NAME=$(get_val tfstate_container_name)" >> $GITHUB_ENV
+          echo "TFSTATE_KEY=$(get_val tfstate_key)" >> $GITHUB_ENV
+        working-directory: ./meta/tf
+
+      - name: Ensure TF state backend exists
+        run: |
+          tfvars_path="../env/${{ github.event_name == 'workflow_dispatch' && inputs.target_env || 'dev' }}.tfvars"
+          get_val() {
+            grep -E "^\s*$1\s*=" "$tfvars_path" | head -n1 | cut -d'=' -f2- | sed 's/^[[:space:]]*//;s/[[:space:]]*$//;s/^"//;s/"$//'
+          }
+          LOCATION=$(get_val location || echo "australiasoutheast")
+          if ! az group show --name "${TFSTATE_RESOURCE_GROUP}" >/dev/null 2>&1; then
+            echo "Creating resource group ${TFSTATE_RESOURCE_GROUP} in ${LOCATION}"
+            az group create --name "${TFSTATE_RESOURCE_GROUP}" --location "${LOCATION}"
+          else
+            echo "Resource group ${TFSTATE_RESOURCE_GROUP} already exists"
+          fi
+
+          if ! az storage account show --name "${TFSTATE_STORAGE_ACCOUNT}" --resource-group "${TFSTATE_RESOURCE_GROUP}" >/dev/null 2>&1; then
+            echo "Creating storage account ${TFSTATE_STORAGE_ACCOUNT}"
+            az storage account create --name "${TFSTATE_STORAGE_ACCOUNT}" --resource-group "${TFSTATE_RESOURCE_GROUP}" --sku Standard_LRS --kind StorageV2
+          else
+            echo "Storage account ${TFSTATE_STORAGE_ACCOUNT} already exists"
+          fi
+
+          if [ "$(az storage container exists --name "${TFSTATE_CONTAINER_NAME}" --account-name "${TFSTATE_STORAGE_ACCOUNT}" --auth-mode login --query exists -o tsv)" != "true" ]; then
+            echo "Creating blob container ${TFSTATE_CONTAINER_NAME}"
+            az storage container create --name "${TFSTATE_CONTAINER_NAME}" --account-name "${TFSTATE_STORAGE_ACCOUNT}" --auth-mode login
+          else
+            echo "Blob container ${TFSTATE_CONTAINER_NAME} already exists"
+          fi
+        working-directory: ./meta/tf
+
+      - name: Terraform Init
+        run: |
+          terraform init \
+            -backend-config="resource_group_name=${TFSTATE_RESOURCE_GROUP}" \
+            -backend-config="storage_account_name=${TFSTATE_STORAGE_ACCOUNT}" \
+            -backend-config="container_name=${TFSTATE_CONTAINER_NAME}" \
+            -backend-config="key=${TFSTATE_KEY}"
+        working-directory: ./meta/tf
+        env:
+          ARM_CLIENT_ID: ${{ env.ARM_CLIENT_ID }}
+          ARM_CLIENT_SECRET: ${{ env.ARM_CLIENT_SECRET }}
+          ARM_SUBSCRIPTION_ID: ${{ env.ARM_SUBSCRIPTION_ID }}
+          ARM_TENANT_ID: ${{ env.ARM_TENANT_ID }}
+
+      - name: Terraform Validate
+        run: terraform validate
+        working-directory: ./meta/tf
+
+      - name: Terraform Plan
+        id: tf-plan
+        run: |
+          set -o pipefail
+          set +e
+          terraform plan -var-file="${TFVARS_FILE}" -no-color > tfplan.txt 2>&1
+          plan_exit_code=$?
+          set -e
+          echo "exitcode=$plan_exit_code" >> $GITHUB_OUTPUT
+          cat tfplan.txt
+          if [ $plan_exit_code -ne 0 ]; then
+            echo "Terraform plan failed with exit code $plan_exit_code"
+            exit $plan_exit_code
+          fi
+        working-directory: ./meta/tf
+        env:
+          ARM_CLIENT_ID: ${{ env.ARM_CLIENT_ID }}
+          ARM_CLIENT_SECRET: ${{ env.ARM_CLIENT_SECRET }}
+          ARM_SUBSCRIPTION_ID: ${{ env.ARM_SUBSCRIPTION_ID }}
+          ARM_TENANT_ID: ${{ env.ARM_TENANT_ID }}
+
+      - name: Comment PR with Plan
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@v6
+        with:
+          script: |
+            const fs = require('fs');
+            const plan = fs.readFileSync('./meta/tf/tfplan.txt', 'utf8');
+            github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: `## Terraform Plan (Dev)\n\`\`\`\n${plan}\n\`\`\``
+            });
+
+  terraform-apply:
+    needs: terraform-plan
+    runs-on: ubuntu-latest
+    name: Terraform Apply (Dev)
+    if: github.event_name != 'pull_request'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Azure CLI Login (Service Principal)
+        uses: azure/login@v1
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+      - name: Extract Service Principal credentials
+        run: |
+          $creds = '${{ secrets.AZURE_CREDENTIALS }}' | ConvertFrom-Json
+          echo "ARM_CLIENT_ID=$($creds.clientId)" >> $env:GITHUB_ENV
+          echo "ARM_CLIENT_SECRET=$($creds.clientSecret)" >> $env:GITHUB_ENV
+          echo "ARM_SUBSCRIPTION_ID=$($creds.subscriptionId)" >> $env:GITHUB_ENV
+          echo "ARM_TENANT_ID=$($creds.tenantId)" >> $env:GITHUB_ENV
+        shell: pwsh
+
+      - name: Register Azure provider namespaces
+        run: |
+          az provider register --namespace Microsoft.KeyVault --wait
+        working-directory: ./meta/tf
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v2
+        with:
+          terraform_version: ${{ env.TF_VERSION }}
+
+      - name: Load TFState backend config from tfvars
+        run: |
+          tfvars_path="../env/${{ github.event_name == 'workflow_dispatch' && inputs.target_env || 'dev' }}.tfvars"
+          get_val() {
+            grep -E "^\s*$1\s*=" "$tfvars_path" | head -n1 | cut -d'=' -f2- | sed 's/^[[:space:]]*//;s/[[:space:]]*$//;s/^"//;s/"$//'
+          }
+          echo "TFSTATE_RESOURCE_GROUP=$(get_val tfstate_resource_group)" >> $GITHUB_ENV
+          echo "TFSTATE_STORAGE_ACCOUNT=$(get_val tfstate_storage_account)" >> $GITHUB_ENV
+          echo "TFSTATE_CONTAINER_NAME=$(get_val tfstate_container_name)" >> $GITHUB_ENV
+          echo "TFSTATE_KEY=$(get_val tfstate_key)" >> $GITHUB_ENV
+        working-directory: ./meta/tf
+
+      - name: Terraform Init
+        run: |
+          terraform init \
+            -backend-config="resource_group_name=${TFSTATE_RESOURCE_GROUP}" \
+            -backend-config="storage_account_name=${TFSTATE_STORAGE_ACCOUNT}" \
+            -backend-config="container_name=${TFSTATE_CONTAINER_NAME}" \
+            -backend-config="key=${TFSTATE_KEY}"
+        working-directory: ./meta/tf
+        env:
+          ARM_CLIENT_ID: ${{ env.ARM_CLIENT_ID }}
+          ARM_CLIENT_SECRET: ${{ env.ARM_CLIENT_SECRET }}
+          ARM_SUBSCRIPTION_ID: ${{ env.ARM_SUBSCRIPTION_ID }}
+          ARM_TENANT_ID: ${{ env.ARM_TENANT_ID }}
+
+      - name: Terraform Apply
+        run: terraform apply -var-file="${TFVARS_FILE}" -auto-approve -input=false
+        working-directory: ./meta/tf
+        env:
+          ARM_CLIENT_ID: ${{ env.ARM_CLIENT_ID }}
+          ARM_CLIENT_SECRET: ${{ env.ARM_CLIENT_SECRET }}
+          ARM_SUBSCRIPTION_ID: ${{ env.ARM_SUBSCRIPTION_ID }}
+          ARM_TENANT_ID: ${{ env.ARM_TENANT_ID }}
+
+      - name: Output Infrastructure Info
+        run: |
+          echo "Deployment completed successfully!"
+          terraform output -no-color
+        working-directory: ./meta/tf
+
+  detect-changes:
+    runs-on: ubuntu-latest
+    outputs:
+      restapi-changed: ${{ steps.changes.outputs.restapi }}
+      meta-changed: ${{ steps.changes.outputs.meta }}
+      workflow-changed: ${{ steps.changes.outputs.workflow }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Fetch origin/master
+        run: git fetch --no-tags --prune origin master || true
+      - name: Detect changes
+        id: changes
+        env:
+          GIT_COMMIT: ${{ github.sha }}
+          GIT_BASE_COMMIT: ${{ github.event.before || '' }}
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          HEAD=${GIT_COMMIT}
+          BASE=""
+          if [ "${GITHUB_EVENT_NAME:-}" = "push" ] && [ -n "${GIT_BASE_COMMIT:-}" ]; then
+            BASE=${GIT_BASE_COMMIT}
+            echo "Using push base commit: $BASE"
+          else
+            echo "Fetching origin/master for non-push comparison"
+            git fetch --no-tags --prune origin master || true
+            BASE=origin/master
+          fi
+
+          # Compute changed files between BASE and HEAD
+          CHANGED=$(git diff --name-only ${BASE}...${HEAD} || git diff --name-only ${BASE}..${HEAD} || true)
+          echo "Changed files count: $(echo "$CHANGED" | grep -cve '^$' || true)"
+          echo "$CHANGED" > changed.txt
+
+          backend=false
+          frontend=false
+          meta=false
+          workflow=false
+          if echo "$CHANGED" | grep -qE '^climsystemRestAPI/'; then restapi=true; fi
+          if echo "$CHANGED" | grep -qE '^meta/tf/'; then meta=true; fi
+          if echo "$CHANGED" | grep -qE '^meta/env/'; then meta=true; fi
+          if echo "$CHANGED" | grep -qE '^.github/workflows/'; then workflow=true; fi
+
+          if [ -n "${GITHUB_OUTPUT:-}" ]; then
+            printf "restapi=%s\n" "$restapi" >> "$GITHUB_OUTPUT"
+            printf "meta=%s\n" "$meta" >> "$GITHUB_OUTPUT"
+            printf "workflow=%s\n" "$workflow" >> "$GITHUB_OUTPUT"
+          else
+            echo "GITHUB_OUTPUT not set; fallback to stdout"
+            echo "restapi=$restapi"
+            echo "meta=$meta"
+            echo "workflow=$workflow"
+          fi
+
+  deploy-restapi:
+    needs: [terraform-apply, detect-changes]
+    if: github.event_name != 'pull_request' && (needs.detect-changes.outputs.restapi-changed == 'true' || needs.detect-changes.outputs.meta-changed == 'true' || needs.detect-changes.outputs.workflow-changed == 'true')
+    uses: ./.github/workflows/deploy-container-app.yml
+    with:
+      app_dir: .
+      image_name: climsystem-restapi
+      container_app: restapi-dev
+      target_env: ${{ github.event_name == 'workflow_dispatch' && inputs.target_env || 'dev' }}
+      build_image: ${{ needs.detect-changes.outputs.restapi-changed == 'true' }}
+      resource_group: "climsys-tf-dev"
+      storage_account: "climsystfstoragedev"
+      container_name: "tfstate"
+      tfstate_key: ${{ format('restapi-{0}.tfstate', github.event_name == 'workflow_dispatch' && inputs.target_env || 'dev') }}
+    secrets:
+      AZURE_CREDENTIALS: ${{ secrets.AZURE_CREDENTIALS }}

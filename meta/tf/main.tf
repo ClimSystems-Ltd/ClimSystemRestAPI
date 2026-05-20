@@ -1,0 +1,94 @@
+resource "azurerm_resource_group" "rg" {
+  name     = var.resource_group_name
+  location = var.location
+}
+
+resource "azurerm_resource_group" "acr_rg" {
+  count    = var.create_acr_resource_group ? 1 : 0
+  name     = var.acr_resource_group
+  location = var.acr_location
+}
+
+data "azurerm_resource_group" "acr_rg" {
+  count = var.create_acr_resource_group ? 0 : 1
+  name  = var.acr_resource_group
+}
+
+locals {
+  acr_resource_group_name = var.create_acr_resource_group ? azurerm_resource_group.acr_rg[0].name : data.azurerm_resource_group.acr_rg[0].name
+  acr_resource_group_location = var.create_acr_resource_group ? azurerm_resource_group.acr_rg[0].location : data.azurerm_resource_group.acr_rg[0].location
+}
+
+resource "azurerm_log_analytics_workspace" "laws" {
+name = "${var.environment_name}-logs"
+location = azurerm_resource_group.rg.location
+resource_group_name = azurerm_resource_group.rg.name
+sku = "PerGB2018"
+retention_in_days = 30
+}
+
+
+
+resource "azurerm_container_app_environment" "env" {
+  name                = var.environment_name
+  location            = azurerm_resource_group.rg.location
+  resource_group_name = azurerm_resource_group.rg.name
+  log_analytics_workspace_id = azurerm_log_analytics_workspace.laws.id
+}
+
+module "acr" {
+  source              = "./modules/acr"
+  name                = var.acr_name
+  location            = local.acr_resource_group_location
+  resource_group_name = local.acr_resource_group_name
+  sku                 = "Basic"
+  admin_enabled       = false
+  create_acr          = var.create_acr
+}
+
+module "keyvault" {
+  source              = "./modules/keyvault"
+  name                = var.keyvault_name
+  location            = azurerm_resource_group.rg.location
+  resource_group_name = azurerm_resource_group.rg.name
+  secrets             = {
+    "AZURE_TENANT_ID" = "example"
+    "AZURE_CLIENT_ID" = "example"
+    "AZURE_CLIENT_SECRET" = "example"
+    "FABRIC_SQL_SERVER" = "example"
+    "FABRIC_DATABASE" = "example"
+    "JWT_SECRET" = "example"
+    "INVITE_TEMP_PASSWORD_CHARS" = "example"
+    "SENDGRID_API_KEY" = "example"
+  }
+}
+
+module "restapi_container_app" {
+  source              = "./modules/container_app"
+  name                = var.restapi_container_app_name
+  location            = azurerm_resource_group.rg.location
+  resource_group_name = azurerm_resource_group.rg.name
+  environment_name    = var.environment_name
+  container_app_environment_id = azurerm_container_app_environment.env.id
+  create_environment   = false
+  acr_login_server    = module.acr.login_server
+  acr_scope           = module.acr.id
+  key_vault_id        = module.keyvault.id
+  # Use a public bootstrap image during infra creation; deploy workflow updates to ACR image afterward.
+  image               = "mcr.microsoft.com/azuredocs/containerapps-helloworld:latest"
+  secrets_from_keyvault = {
+    AZURE_TENANT_ID            = module.keyvault.secrets["AZURE_TENANT_ID"]
+    AZURE_CLIENT_ID            = module.keyvault.secrets["AZURE_CLIENT_ID"]
+    AZURE_CLIENT_SECRET        = module.keyvault.secrets["AZURE_CLIENT_SECRET"]
+    FABRIC_SQL_SERVER          = module.keyvault.secrets["FABRIC_SQL_SERVER"]
+    FABRIC_DATABASE            = module.keyvault.secrets["FABRIC_DATABASE"]
+    JWT_SECRET                 = module.keyvault.secrets["JWT_SECRET"]
+    INVITE_TEMP_PASSWORD_CHARS = module.keyvault.secrets["INVITE_TEMP_PASSWORD_CHARS"]
+    SENDGRID_API_KEY           = module.keyvault.secrets["SENDGRID_API_KEY"]
+  }
+  environment_variables = var.backend_container_app_environment_variables
+  target_port = 3001
+  external_enabled = false
+  depends_on = [module.keyvault]
+}
+

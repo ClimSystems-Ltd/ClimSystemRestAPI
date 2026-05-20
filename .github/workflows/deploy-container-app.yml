@@ -1,0 +1,223 @@
+name: Deploy Container App
+
+on:
+  workflow_call:
+    inputs:
+      app_dir:
+        required: true
+        type: string
+      image_name:
+        required: true
+        type: string
+      acr_name:
+        required: false
+        type: string
+        default: ""
+      image_tag:
+        required: false
+        type: string
+        default: ""
+      container_app:
+        required: true
+        type: string
+      target_env:
+        required: true
+        type: string
+      tfstate_key:
+        required: true
+        type: string
+      terraform_version:
+        required: false
+        type: string
+        default: "1.8.0"
+      resource_group:
+        required: true
+        type: string
+      storage_account:
+        required: true
+        type: string
+      container_name:
+        required: true
+        type: string
+      build_image:
+        required: false
+        type: boolean
+        default: true
+  
+    secrets:
+      AZURE_CREDENTIALS:
+        required: true
+
+permissions:
+  contents: read
+env:
+  ARM_CLIENT_ID: ${{ secrets.AZURE_CREDENTIALS && fromJson(secrets.AZURE_CREDENTIALS).clientId }}
+  ARM_CLIENT_SECRET: ${{ secrets.AZURE_CREDENTIALS && fromJson(secrets.AZURE_CREDENTIALS).clientSecret }}
+  ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_CREDENTIALS && fromJson(secrets.AZURE_CREDENTIALS).subscriptionId }}
+  ARM_TENANT_ID: ${{ secrets.AZURE_CREDENTIALS && fromJson(secrets.AZURE_CREDENTIALS).tenantId }}
+
+  TFSTATE_RESOURCE_GROUP: ${{ inputs.resource_group }}
+  TFSTATE_STORAGE_ACCOUNT: ${{ inputs.storage_account }}
+  TFSTATE_CONTAINER_NAME: ${{ inputs.container_name }}
+  TFSTATE_KEY: ${{ inputs.tfstate_key }}
+  ACR_NAME: ${{ inputs.acr_name || 'macquarieacr' }}
+  RESOURCE_GROUP: ${{ inputs.target_env == 'dev' && 'climsys-dashboard-dev' || inputs.target_env == 'qa' && 'climsys-dashboard-qa' || inputs.target_env == 'prod' && 'climsys-dashboard-prod' }}
+  
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Azure Login
+        uses: azure/login@v2
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+      - name: Set Subscription
+        run: |
+          SUBSCRIPTION_ID=$(echo '${{ secrets.AZURE_CREDENTIALS }}' | jq -r '.subscriptionId')
+          az account set --subscription $SUBSCRIPTION_ID
+
+      - name: Resolve image tag
+        run: |
+          if [ -n "${{ inputs.image_tag }}" ]; then
+            echo "IMAGE_TAG=${{ inputs.image_tag }}" >> $GITHUB_ENV
+          else
+            echo "IMAGE_TAG=${{ github.sha }}" >> $GITHUB_ENV
+          fi
+
+      - name: Query image tag when not building
+        if: ${{ !inputs.build_image }}
+        run: |
+          # Priority: inputs.image_tag -> ACR latest tag -> Container App current image -> commit SHA
+          set -euo pipefail
+
+          # If caller provided an explicit image_tag, use it
+          if [ -n "${{ inputs.image_tag }}" ]; then
+            echo "Using provided image_tag: ${{ inputs.image_tag }}"
+            echo "IMAGE_TAG=${{ inputs.image_tag }}" >> $GITHUB_ENV
+            exit 0
+          fi
+
+          REPO=${{ inputs.image_name }}
+
+          # Try to get the latest tag from ACR for the repository
+          TAG=$(az acr repository show-tags --name $ACR_NAME --repository "$REPO" --orderby time_desc --top 1 -o tsv 2>/dev/null | head -n1 || true)
+          if [ -n "$TAG" ]; then
+            echo "Found latest ACR tag for $REPO: $TAG"
+            echo "IMAGE_TAG=$TAG" >> $GITHUB_ENV
+            exit 0
+          fi
+
+          # Fallback: try to read currently deployed container app image
+          RESOURCE_GROUP=${{ inputs.target_env == 'dev' && 'climsys-dashboard-dev' || inputs.target_env == 'qa' && 'climsys-dashboard-qa' || inputs.target_env == 'prod' && 'climsys-dashboard-prod' }}
+          CURRENT_IMAGE=$(az containerapp show --name ${{ inputs.container_app }} --resource-group $RESOURCE_GROUP --query "properties.template.containers[0].image" -o tsv 2>/dev/null || true)
+          if [ -n "$CURRENT_IMAGE" ]; then
+            IMAGE_TAG=$(echo "$CURRENT_IMAGE" | rev | cut -d':' -f1 | rev)
+            if [ -n "$IMAGE_TAG" ]; then
+              echo "Using currently deployed image tag: $IMAGE_TAG"
+              echo "IMAGE_TAG=$IMAGE_TAG" >> $GITHUB_ENV
+              exit 0
+            fi
+          fi
+
+          # Final fallback: use commit SHA
+          echo "No existing tag found in ACR or Container App; falling back to commit SHA"
+          echo "IMAGE_TAG=${GITHUB_SHA}" >> $GITHUB_ENV
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v2
+        with:
+          terraform_version: ${{ inputs.terraform_version }}
+
+      - name: Terraform Init
+        run: |
+          terraform init \
+            -backend-config="resource_group_name=${TFSTATE_RESOURCE_GROUP}" \
+            -backend-config="storage_account_name=${TFSTATE_STORAGE_ACCOUNT}" \
+            -backend-config="container_name=${TFSTATE_CONTAINER_NAME}" \
+            -backend-config="key=${TFSTATE_KEY}"
+        working-directory: ./meta/tf
+
+      - name: Set image and container app names
+        run: |
+          echo "IMAGE_NAME=${{ inputs.image_name }}" >> $GITHUB_ENV
+          echo "CONTAINER_APP=${{ inputs.container_app }}" >> $GITHUB_ENV
+
+      - name: Login to ACR
+        if: ${{ inputs.build_image }}
+        run: |
+          TOKEN=$(az acr login --name $ACR_NAME --expose-token --output tsv --query accessToken)
+          echo $TOKEN | docker login $ACR_NAME.azurecr.io \
+            -u 00000000-0000-0000-0000-000000000000 \
+            --password-stdin
+
+      - name: Build and Push Image
+        if: ${{ inputs.build_image }}
+        run: |
+          cd ${{ inputs.app_dir }}
+
+          if [ -z "$IMAGE_NAME" ]; then
+            if [ "${{ inputs.app_dir }}" == "climsystemRestAPI" ]; then
+              IMAGE_NAME="climsystem-restapi"
+            else
+              IMAGE_NAME="climsystem-restapi"
+            fi
+          fi
+
+          echo "Building image: $ACR_NAME.azurecr.io/$IMAGE_NAME:$IMAGE_TAG"
+                
+          docker build -t $ACR_NAME.azurecr.io/$IMAGE_NAME:$IMAGE_TAG .
+          docker push $ACR_NAME.azurecr.io/$IMAGE_NAME:$IMAGE_TAG
+      - name: Cooldown before deploy
+        if: ${{ inputs.build_image }}
+        run: sleep 60
+
+      - name: Deploy to Azure Container App
+        run: |
+          if [ -z "$CONTAINER_APP" ]; then
+            if [ "${{ inputs.app_dir }}" == "climsystemRestAPI" ]; then
+              CONTAINER_APP="restapi-dev"
+            fi
+          fi
+
+          if [ -z "$IMAGE_NAME" ]; then
+            if [ "${{ inputs.app_dir }}" == "climsystemRestAPI" ]; then
+              IMAGE_NAME="climsystem-restapi"
+            fi
+          fi
+
+          RESOURCE_GROUP=${RESOURCE_GROUP:-"climsys-dashboard-dev"}
+          for i in {1..5}; do
+            set +e
+
+            OUTPUT=$(az containerapp update \
+              --name $CONTAINER_APP \
+              --resource-group $RESOURCE_GROUP \
+              --image $ACR_NAME.azurecr.io/$IMAGE_NAME:$IMAGE_TAG 2>&1)
+
+            CODE=$?
+            set -e
+
+            if [ $CODE -eq 0 ]; then
+              echo "Deploy succeeded"
+              exit 0
+            fi
+
+            echo "$OUTPUT"
+
+            if echo "$OUTPUT" | grep -q "ContainerAppOperationInProgress"; then
+              echo "Azure busy, retrying... ($i/5)"
+              sleep 20
+              continue
+            fi
+
+            echo "Unexpected error"
+            exit 1
+          done
+
+          echo "Deploy failed after retries"
+          exit 1

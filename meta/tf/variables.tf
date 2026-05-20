@@ -1,0 +1,55 @@
+variable "location" {
+  type    = string
+  default = "eastus"
+}
+
+variable "resource_group_name" {
+  type = string
+}
+
+variable "acr_name" {
+  type = string
+}
+
+variable "acr_resource_group" {
+  type = string
+}
+
+variable "acr_location" {
+  type = string
+}
+
+variable "create_acr_resource_group" {
+  description = "Whether Terraform should create the ACR resource group. Set to false for shared pre-existing resource groups."
+  type        = bool
+  default     = true
+}
+
+variable "create_acr" {
+  description = "Whether Terraform should create the Azure Container Registry. Set to false to reference an existing ACR."
+  type        = bool
+  default     = true
+}
+
+variable "keyvault_name" {
+  type = string
+}
+
+variable "backend_container_app_name" {
+  type = string
+}
+
+variable "frontend_container_app_name" {
+  type = string
+}
+
+variable "environment_name" {
+  type = string
+}
+
+variable "backend_container_app_environment_variables" {
+  description = "Map of plain environment variables (non-secret) for backend container app"
+  type        = map(string)
+  default     = {}
+}
+
