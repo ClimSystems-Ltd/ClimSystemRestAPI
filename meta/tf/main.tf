@@ -1,28 +1,38 @@
 resource "azurerm_resource_group" "rg" {
+  count    = var.create_shared_resources ? 1 : 0
   name     = var.resource_group_name
   location = var.location
 }
 
+data "azurerm_resource_group" "rg" {
+  count = var.create_shared_resources ? 0 : 1
+  name  = var.resource_group_name
+}
+
 resource "azurerm_resource_group" "acr_rg" {
-  count    = var.create_acr_resource_group ? 1 : 0
+  count    = var.create_shared_resources && var.create_acr_resource_group ? 1 : 0
   name     = var.acr_resource_group
   location = var.acr_location
 }
 
 data "azurerm_resource_group" "acr_rg" {
-  count = var.create_acr_resource_group ? 0 : 1
+  count = var.create_shared_resources && var.create_acr_resource_group ? 0 : 1
   name  = var.acr_resource_group
 }
 
 locals {
-  acr_resource_group_name = var.create_acr_resource_group ? azurerm_resource_group.acr_rg[0].name : data.azurerm_resource_group.acr_rg[0].name
-  acr_resource_group_location = var.create_acr_resource_group ? azurerm_resource_group.acr_rg[0].location : data.azurerm_resource_group.acr_rg[0].location
+  app_resource_group_name     = var.create_shared_resources ? azurerm_resource_group.rg[0].name : data.azurerm_resource_group.rg[0].name
+  app_resource_group_location = var.create_shared_resources ? azurerm_resource_group.rg[0].location : data.azurerm_resource_group.rg[0].location
+  acr_resource_group_name    = var.create_shared_resources && var.create_acr_resource_group ? azurerm_resource_group.acr_rg[0].name : data.azurerm_resource_group.acr_rg[0].name
+  acr_resource_group_location = var.create_shared_resources && var.create_acr_resource_group ? azurerm_resource_group.acr_rg[0].location : data.azurerm_resource_group.acr_rg[0].location
+  create_acr_resource_group   = var.create_shared_resources && var.create_acr_resource_group
+  create_acr                  = var.create_shared_resources && var.create_acr
 }
 
 resource "azurerm_log_analytics_workspace" "laws" {
 name = "${var.environment_name}-logs"
-location = azurerm_resource_group.rg.location
-resource_group_name = azurerm_resource_group.rg.name
+location = local.app_resource_group_location
+resource_group_name = local.app_resource_group_name
 sku = "PerGB2018"
 retention_in_days = 30
 }
@@ -31,8 +41,8 @@ retention_in_days = 30
 
 resource "azurerm_container_app_environment" "env" {
   name                = var.environment_name
-  location            = azurerm_resource_group.rg.location
-  resource_group_name = azurerm_resource_group.rg.name
+  location            = local.app_resource_group_location
+  resource_group_name = local.app_resource_group_name
   log_analytics_workspace_id = azurerm_log_analytics_workspace.laws.id
 }
 
@@ -43,14 +53,14 @@ module "acr" {
   resource_group_name = local.acr_resource_group_name
   sku                 = "Basic"
   admin_enabled       = false
-  create_acr          = var.create_acr
+  create_acr          = local.create_acr
 }
 
 module "keyvault" {
   source              = "./modules/keyvault"
   name                = var.keyvault_name
-  location            = azurerm_resource_group.rg.location
-  resource_group_name = azurerm_resource_group.rg.name
+  location            = local.app_resource_group_location
+  resource_group_name = local.app_resource_group_name
   secrets             = {
     "AZURE_TENANT_ID" = "example"
     "AZURE_CLIENT_ID" = "example"
@@ -66,8 +76,8 @@ module "keyvault" {
 module "restapi_container_app" {
   source              = "./modules/container_app"
   name                = var.restapi_container_app_name
-  location            = azurerm_resource_group.rg.location
-  resource_group_name = azurerm_resource_group.rg.name
+  location            = local.app_resource_group_location
+  resource_group_name = local.app_resource_group_name
   environment_name    = var.environment_name
   container_app_environment_id = azurerm_container_app_environment.env.id
   create_environment   = false

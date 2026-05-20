@@ -83,16 +83,30 @@ jobs:
             grep -E "^\s*$1\s*=" "$tfvars_path" | head -n1 | cut -d'=' -f2- | sed 's/^[[:space:]]*//;s/[[:space:]]*$//;s/^"//;s/"$//'
           }
 
+          get_bool() {
+            value="$(get_val "$1")"
+            case "${value,,}" in
+              true|1|yes|on) echo true ;;
+              *) echo false ;;
+            esac
+          }
+
           echo "TFSTATE_RESOURCE_GROUP=$(get_val tfstate_resource_group)" >> $GITHUB_ENV
           echo "TFSTATE_STORAGE_ACCOUNT=$(get_val tfstate_storage_account)" >> $GITHUB_ENV
           echo "TFSTATE_CONTAINER_NAME=$(get_val tfstate_container_name)" >> $GITHUB_ENV
           echo "TFSTATE_KEY=$(get_val tfstate_key)" >> $GITHUB_ENV
+          echo "CREATE_TFSTATE_RESOURCES=$(get_bool create_tfstate_resources)" >> $GITHUB_ENV
 
           echo "Loaded TF state backend config: resource_group=${TFSTATE_RESOURCE_GROUP:-}, storage_account=${TFSTATE_STORAGE_ACCOUNT:-}, container=${TFSTATE_CONTAINER_NAME:-}" >&2
         working-directory: ./meta/tf
 
       - name: Ensure TF state backend exists
         run: |
+          if [ "${CREATE_TFSTATE_RESOURCES:-false}" != "true" ]; then
+            echo "Skipping TF state backend creation because create_tfstate_resources=false"
+            exit 0
+          fi
+
           tfvars_path="${GITHUB_WORKSPACE}/meta/env/${{ github.event_name == 'workflow_dispatch' && inputs.target_env || 'dev' }}.tfvars"
           get_val() {
             grep -E "^\s*$1\s*=" "$tfvars_path" | head -n1 | cut -d'=' -f2- | sed 's/^[[:space:]]*//;s/[[:space:]]*$//;s/^"//;s/"$//'
@@ -223,10 +237,58 @@ jobs:
             grep -E "^\s*$1\s*=" "$tfvars_path" | head -n1 | cut -d'=' -f2- | sed 's/^[[:space:]]*//;s/[[:space:]]*$//;s/^"//;s/"$//'
           }
 
+          get_bool() {
+            value="$(get_val "$1")"
+            case "${value,,}" in
+              true|1|yes|on) echo true ;;
+              *) echo false ;;
+            esac
+          }
+
           echo "TFSTATE_RESOURCE_GROUP=$(get_val tfstate_resource_group)" >> $GITHUB_ENV
           echo "TFSTATE_STORAGE_ACCOUNT=$(get_val tfstate_storage_account)" >> $GITHUB_ENV
           echo "TFSTATE_CONTAINER_NAME=$(get_val tfstate_container_name)" >> $GITHUB_ENV
           echo "TFSTATE_KEY=$(get_val tfstate_key)" >> $GITHUB_ENV
+          echo "CREATE_TFSTATE_RESOURCES=$(get_bool create_tfstate_resources)" >> $GITHUB_ENV
+        working-directory: ./meta/tf
+
+      - name: Ensure TF state backend exists
+        run: |
+          if [ "${CREATE_TFSTATE_RESOURCES:-false}" != "true" ]; then
+            echo "Skipping TF state backend creation because create_tfstate_resources=false"
+            exit 0
+          fi
+
+          tfvars_path="${GITHUB_WORKSPACE}/meta/env/${{ github.event_name == 'workflow_dispatch' && inputs.target_env || 'dev' }}.tfvars"
+          get_val() {
+            grep -E "^\s*$1\s*=" "$tfvars_path" | head -n1 | cut -d'=' -f2- | sed 's/^[[:space:]]*//;s/[[:space:]]*$//;s/^"//;s/"$//'
+          }
+          LOCATION=$(get_val location || echo "australiasoutheast")
+
+          if [ -z "${TFSTATE_RESOURCE_GROUP:-}" ] || [ -z "${TFSTATE_STORAGE_ACCOUNT:-}" ] || [ -z "${TFSTATE_CONTAINER_NAME:-}" ]; then
+            echo "ERROR: TF state backend variables are empty. Ensure the tfvars file (${tfvars_path}) sets tfstate_resource_group, tfstate_storage_account and tfstate_container_name." >&2
+            exit 1
+          fi
+          if ! az group show --name "${TFSTATE_RESOURCE_GROUP}" >/dev/null 2>&1; then
+            echo "Creating resource group ${TFSTATE_RESOURCE_GROUP} in ${LOCATION}"
+            az group create --name "${TFSTATE_RESOURCE_GROUP}" --location "${LOCATION}"
+          else
+            echo "Resource group ${TFSTATE_RESOURCE_GROUP} already exists"
+          fi
+
+          if ! az storage account show --name "${TFSTATE_STORAGE_ACCOUNT}" --resource-group "${TFSTATE_RESOURCE_GROUP}" >/dev/null 2>&1; then
+            echo "Creating storage account ${TFSTATE_STORAGE_ACCOUNT}"
+            az storage account create --name "${TFSTATE_STORAGE_ACCOUNT}" --resource-group "${TFSTATE_RESOURCE_GROUP}" --sku Standard_LRS --kind StorageV2
+          else
+            echo "Storage account ${TFSTATE_STORAGE_ACCOUNT} already exists"
+          fi
+
+          if [ "$(az storage container exists --name "${TFSTATE_CONTAINER_NAME}" --account-name "${TFSTATE_STORAGE_ACCOUNT}" --auth-mode login --query exists -o tsv)" != "true" ]; then
+            echo "Creating blob container ${TFSTATE_CONTAINER_NAME}"
+            az storage container create --name "${TFSTATE_CONTAINER_NAME}" --account-name "${TFSTATE_STORAGE_ACCOUNT}" --auth-mode login
+          else
+            echo "Blob container ${TFSTATE_CONTAINER_NAME} already exists"
+          fi
         working-directory: ./meta/tf
 
       - name: Terraform Init

@@ -7,6 +7,12 @@ variable "resource_group_name" {
   type = string
 }
 
+variable "create_shared_resources" {
+  description = "Whether Terraform should create shared infrastructure such as the app resource group and ACR resources. Set to false to use existing shared resources."
+  type        = bool
+  default     = true
+}
+
 variable "acr_name" {
   type = string
 }

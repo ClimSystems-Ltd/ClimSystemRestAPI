@@ -72,10 +72,22 @@ The deploy workflows read these Terraform outputs from the same state:
 - `acr_name`
 - `resource_group_name`
 - `restapi_container_app_name`
-
-Terraform also outputs the restapi/frontend app IDs for troubleshooting and future automation.
+- `location`
+- `acr_resource_group`
+- `acr_location`
+- `keyvault_name`
+- `tfstate_resource_group`
+- `tfstate_storage_account`
+- `tfstate_container_name`
+- `tfstate_key`
+- `create_shared_resources`
+- `create_acr_resource_group`
+- `create_acr`
+- `create_tfstate_resources`
 
 The app deploy workflows support `dev`, `qa`, and `prod` by selecting the matching Terraform state key (`macquarie-dev.tfstate`, `macquarie-qa.tfstate`, `macquarie-prod.tfstate`).
+
+Set `create_shared_resources = false` in env tfvars files when `climsys-dashboard-*`, `macquarieacr`, and `macquarie-acr-rg` already exist. Set `create_tfstate_resources = false` when the backend resource group, storage account, and `tfstate` container already exist.
 
 ### Setting up GitHub Secrets for Service Principal (SP-github-deploy)
 
@@ -84,10 +96,10 @@ The app deploy workflows support `dev`, `qa`, and `prod` by selecting the matchi
 # Then create a JSON credentials file and set as GitHub secret
 
 $creds = @{
-    clientId       = "YOUR_CLIENT_ID"
-    clientSecret   = "YOUR_CLIENT_SECRET"
-    subscriptionId = "YOUR_SUBSCRIPTION_ID"
-    tenantId       = "YOUR_TENANT_ID"
+  clientId       = "YOUR_CLIENT_ID"
+  clientSecret   = "YOUR_CLIENT_SECRET"
+  subscriptionId = "YOUR_SUBSCRIPTION_ID"
+  tenantId       = "YOUR_TENANT_ID"
 } | ConvertTo-Json
 
 # Add as GitHub repository secret named "AZURE_CREDENTIALS"
