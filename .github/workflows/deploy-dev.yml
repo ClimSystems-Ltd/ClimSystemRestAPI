@@ -32,7 +32,7 @@ env:
   TF_VERSION: "1.8.0"
   TARGET_ENV: ${{ github.event_name == 'workflow_dispatch' && inputs.target_env || 'dev' }}
   TFSTATE_KEY: ${{ format('restapi-{0}.tfstate', github.event_name == 'workflow_dispatch' && inputs.target_env || 'dev') }}
-  TFVARS_FILE: ${{ format('../env/{0}.tfvars', github.event_name == 'workflow_dispatch' && inputs.target_env || 'dev') }}
+  TFVARS_FILE: ${{ format('{0}/meta/env/{1}.tfvars', github.workspace, github.event_name == 'workflow_dispatch' && inputs.target_env || 'dev') }}
 
 jobs:
   terraform-plan:
@@ -71,23 +71,38 @@ jobs:
 
       - name: Load TFState backend config from tfvars
         run: |
-          tfvars_path="../env/${{ github.event_name == 'workflow_dispatch' && inputs.target_env || 'dev' }}.tfvars"
+          tfvars_path="${GITHUB_WORKSPACE}/meta/env/${{ github.event_name == 'workflow_dispatch' && inputs.target_env || 'dev' }}.tfvars"
+
+          if [ ! -f "$tfvars_path" ]; then
+            echo "ERROR: TFVars file not found: $tfvars_path" >&2
+            echo "Create $tfvars_path or provide the backend config in the workflow inputs." >&2
+            exit 1
+          fi
+
           get_val() {
             grep -E "^\s*$1\s*=" "$tfvars_path" | head -n1 | cut -d'=' -f2- | sed 's/^[[:space:]]*//;s/[[:space:]]*$//;s/^"//;s/"$//'
           }
+
           echo "TFSTATE_RESOURCE_GROUP=$(get_val tfstate_resource_group)" >> $GITHUB_ENV
           echo "TFSTATE_STORAGE_ACCOUNT=$(get_val tfstate_storage_account)" >> $GITHUB_ENV
           echo "TFSTATE_CONTAINER_NAME=$(get_val tfstate_container_name)" >> $GITHUB_ENV
           echo "TFSTATE_KEY=$(get_val tfstate_key)" >> $GITHUB_ENV
+
+          echo "Loaded TF state backend config: resource_group=${TFSTATE_RESOURCE_GROUP:-}, storage_account=${TFSTATE_STORAGE_ACCOUNT:-}, container=${TFSTATE_CONTAINER_NAME:-}" >&2
         working-directory: ./meta/tf
 
       - name: Ensure TF state backend exists
         run: |
-          tfvars_path="../env/${{ github.event_name == 'workflow_dispatch' && inputs.target_env || 'dev' }}.tfvars"
+          tfvars_path="${GITHUB_WORKSPACE}/meta/env/${{ github.event_name == 'workflow_dispatch' && inputs.target_env || 'dev' }}.tfvars"
           get_val() {
             grep -E "^\s*$1\s*=" "$tfvars_path" | head -n1 | cut -d'=' -f2- | sed 's/^[[:space:]]*//;s/[[:space:]]*$//;s/^"//;s/"$//'
           }
           LOCATION=$(get_val location || echo "australiasoutheast")
+
+          if [ -z "${TFSTATE_RESOURCE_GROUP:-}" ] || [ -z "${TFSTATE_STORAGE_ACCOUNT:-}" ] || [ -z "${TFSTATE_CONTAINER_NAME:-}" ]; then
+            echo "ERROR: TF state backend variables are empty. Ensure the tfvars file (${tfvars_path}) sets tfstate_resource_group, tfstate_storage_account and tfstate_container_name." >&2
+            exit 1
+          fi
           if ! az group show --name "${TFSTATE_RESOURCE_GROUP}" >/dev/null 2>&1; then
             echo "Creating resource group ${TFSTATE_RESOURCE_GROUP} in ${LOCATION}"
             az group create --name "${TFSTATE_RESOURCE_GROUP}" --location "${LOCATION}"
@@ -197,10 +212,17 @@ jobs:
 
       - name: Load TFState backend config from tfvars
         run: |
-          tfvars_path="../env/${{ github.event_name == 'workflow_dispatch' && inputs.target_env || 'dev' }}.tfvars"
+          tfvars_path="${GITHUB_WORKSPACE}/meta/env/${{ github.event_name == 'workflow_dispatch' && inputs.target_env || 'dev' }}.tfvars"
+
+          if [ ! -f "$tfvars_path" ]; then
+            echo "ERROR: TFVars file not found: $tfvars_path" >&2
+            exit 1
+          fi
+
           get_val() {
             grep -E "^\s*$1\s*=" "$tfvars_path" | head -n1 | cut -d'=' -f2- | sed 's/^[[:space:]]*//;s/[[:space:]]*$//;s/^"//;s/"$//'
           }
+
           echo "TFSTATE_RESOURCE_GROUP=$(get_val tfstate_resource_group)" >> $GITHUB_ENV
           echo "TFSTATE_STORAGE_ACCOUNT=$(get_val tfstate_storage_account)" >> $GITHUB_ENV
           echo "TFSTATE_CONTAINER_NAME=$(get_val tfstate_container_name)" >> $GITHUB_ENV
