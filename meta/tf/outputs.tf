@@ -10,20 +10,14 @@ output "acr_login_server" {
   value = module.acr.login_server
 }
 
-output "backend_container_app_name" {
-  value = var.backend_container_app_name
+output "restapi_container_app_name" {
+  value = var.restapi_container_app_name
 }
 
 output "frontend_container_app_name" {
   value = var.frontend_container_app_name
 }
 
-
-
-output "backend_container_app_id" {
-  value = module.backend_container_app.id
-}
-
-output "frontend_container_app_id" {
-  value = module.frontend_container_app.id
+output "restapi_container_app_id" {
+  value = module.restapi_container_app.id
 }

@@ -35,7 +35,7 @@ variable "keyvault_name" {
   type = string
 }
 
-variable "backend_container_app_name" {
+variable "restapi_container_app_name" {
   type = string
 }
 

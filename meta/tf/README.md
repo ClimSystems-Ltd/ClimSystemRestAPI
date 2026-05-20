@@ -68,13 +68,13 @@ Requires repository variables for the remote state backend:
 - `TFSTATE_CONTAINER_NAME`
 - `TFSTATE_KEY`
 
-The frontend/backend workflows read these Terraform outputs from the same state:
+The deploy workflows read these Terraform outputs from the same state:
 - `acr_name`
 - `resource_group_name`
 - `frontend_container_app_name`
-- `backend_container_app_name`
+- `restapi_container_app_name`
 
-Terraform also outputs the backend/frontend app IDs for troubleshooting and future automation.
+Terraform also outputs the restapi/frontend app IDs for troubleshooting and future automation.
 
 The app deploy workflows support `dev`, `qa`, and `prod` by selecting the matching Terraform state key (`macquarie-dev.tfstate`, `macquarie-qa.tfstate`, `macquarie-prod.tfstate`).
 
