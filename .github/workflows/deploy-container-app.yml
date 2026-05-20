@@ -92,8 +92,7 @@ jobs:
       - name: Query image tag when not building
         if: ${{ !inputs.build_image }}
         run: |
-          # Priority: explicit tag -> latest ACR tag -> currently deployed ACR tag.
-          # Never fall back to the literal `latest` tag because the registry may not have that manifest.
+          # Priority: inputs.image_tag -> ACR latest tag -> Container App current image -> commit SHA
           set -euo pipefail
 
           # If caller provided an explicit image_tag, use it
@@ -113,25 +112,21 @@ jobs:
             exit 0
           fi
 
-          # Fallback: try to reuse the currently deployed tag only if it is from the same ACR/repository
+          # Fallback: try to read currently deployed container app image
           RESOURCE_GROUP=${{ inputs.target_env == 'dev' && 'climsys-dashboard-dev' || inputs.target_env == 'qa' && 'climsys-dashboard-qa' || inputs.target_env == 'prod' && 'climsys-dashboard-prod' }}
           CURRENT_IMAGE=$(az containerapp show --name ${{ inputs.container_app }} --resource-group $RESOURCE_GROUP --query "properties.template.containers[0].image" -o tsv 2>/dev/null || true)
           if [ -n "$CURRENT_IMAGE" ]; then
-            EXPECTED_PREFIX="$ACR_NAME.azurecr.io/$REPO:"
-            if [[ "$CURRENT_IMAGE" == "$EXPECTED_PREFIX"* ]]; then
-              IMAGE_TAG=$(echo "$CURRENT_IMAGE" | sed -e "s|^$EXPECTED_PREFIX||")
-              if [ -n "$IMAGE_TAG" ] && [ "$IMAGE_TAG" != "latest" ]; then
-                echo "Using currently deployed image tag: $IMAGE_TAG"
-                echo "IMAGE_TAG=$IMAGE_TAG" >> $GITHUB_ENV
-                exit 0
-              fi
-
-              echo "Current deployed tag is not usable: $CURRENT_IMAGE" >&2
+            IMAGE_TAG=$(echo "$CURRENT_IMAGE" | rev | cut -d':' -f1 | rev)
+            if [ -n "$IMAGE_TAG" ]; then
+              echo "Using currently deployed image tag: $IMAGE_TAG"
+              echo "IMAGE_TAG=$IMAGE_TAG" >> $GITHUB_ENV
+              exit 0
             fi
           fi
 
-          echo "No deployable image tag found. Build the image first or pass image_tag explicitly." >&2
-          exit 1
+          # Final fallback: use commit SHA
+          echo "No existing tag found in ACR or Container App; falling back to commit SHA"
+          echo "IMAGE_TAG=${GITHUB_SHA}" >> $GITHUB_ENV
 
       - name: Setup Terraform
         uses: hashicorp/setup-terraform@v2

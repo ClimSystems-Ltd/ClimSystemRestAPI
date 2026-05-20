@@ -6,7 +6,10 @@ on:
     paths:
       - 'meta/tf/**'
       - 'meta/env/**'
-      - 'climsystemRestAPI/**'
+      - 'src/climsystem_restapi/**'
+      - 'tests/**'
+      - 'Dockerfile'
+      - 'pyproject.toml'
       - '.github/workflows/deploy-dev.yml'
       - '.github/workflows/deploy-container-app.yml'
   pull_request:
@@ -359,7 +362,7 @@ jobs:
           restapi=false
           meta=false
           workflow=false
-          if echo "$CHANGED" | grep -qE '^climsystemRestAPI/'; then restapi=true; fi
+          if echo "$CHANGED" | grep -qE '^(src/climsystem_restapi/|tests/|Dockerfile$|pyproject\.toml$)'; then restapi=true; fi
           if echo "$CHANGED" | grep -qE '^meta/tf/'; then meta=true; fi
           if echo "$CHANGED" | grep -qE '^meta/env/'; then meta=true; fi
           if echo "$CHANGED" | grep -qE '^.github/workflows/'; then workflow=true; fi
