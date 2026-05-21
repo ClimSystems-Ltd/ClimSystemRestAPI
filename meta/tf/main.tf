@@ -69,6 +69,7 @@ resource "azurerm_subnet" "files_private_endpoint" {
   virtual_network_name  = azurerm_virtual_network.files.name
   address_prefixes      = var.file_storage_private_endpoint_subnet_address_prefixes
   private_endpoint_network_policies_enabled = false
+  service_endpoints     = ["Microsoft.Storage"]
 }
 
 resource "azurerm_private_dns_zone" "blob" {
