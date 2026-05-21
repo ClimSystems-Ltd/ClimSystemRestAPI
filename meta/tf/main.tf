@@ -51,7 +51,7 @@ resource "azurerm_storage_account" "files" {
 resource "azurerm_storage_container" "files" {
   name                  = var.file_storage_container_name
   storage_account_name  = azurerm_storage_account.files.name
-  
+  container_access_type = "private"
 }
 
 
