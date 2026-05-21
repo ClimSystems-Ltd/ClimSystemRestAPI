@@ -7,3 +7,7 @@ class BlobReadResponse(BaseModel):
     encoding: str
     content_type: str | None = None
     size: int
+
+
+class BlobReadRequest(BaseModel):
+    blob_name: str
