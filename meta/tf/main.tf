@@ -181,7 +181,7 @@ resource "azurerm_role_assignment" "restapi_blob_reader" {
 resource "azurerm_storage_account_network_rules" "files" {
   storage_account_id = azurerm_storage_account.files.id
 
-  default_action             = "Deny"
+  default_action             = "Allow"
   bypass                     = ["AzureServices"]
   ip_rules                   = []
   virtual_network_subnet_ids = [azurerm_subnet.files_private_endpoint.id]
