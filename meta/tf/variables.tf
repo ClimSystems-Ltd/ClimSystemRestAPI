@@ -51,18 +51,6 @@ variable "file_storage_container_name" {
   default = "climsystemdata"
 }
 
-variable "file_storage_virtual_network_address_space" {
-  description = "Address space for the Blob private endpoint virtual network."
-  type        = list(string)
-  default     = ["10.50.0.0/16"]
-}
-
-variable "file_storage_private_endpoint_subnet_address_prefixes" {
-  description = "Address prefixes for the Blob private endpoint subnet."
-  type        = list(string)
-  default     = ["10.50.1.0/24"]
-}
-
 variable "restapi_container_app_name" {
   type = string
 }

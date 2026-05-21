@@ -27,8 +27,6 @@ locals {
   acr_resource_group_location = var.create_shared_resources && var.create_acr_resource_group ? azurerm_resource_group.acr_rg[0].location : data.azurerm_resource_group.acr_rg[0].location
   create_acr_resource_group   = var.create_shared_resources && var.create_acr_resource_group
   create_acr                  = var.create_shared_resources && var.create_acr
-  file_storage_virtual_network_name      = "climsystem-${var.environment_name}-vnet"
-  file_storage_private_endpoint_subnet_name = "climsystem-${var.environment_name}-blob-pe-snet"
 }
 
 resource "azurerm_log_analytics_workspace" "laws" {
@@ -54,56 +52,6 @@ resource "azurerm_storage_container" "files" {
   name                  = var.file_storage_container_name
   storage_account_name  = azurerm_storage_account.files.name
   container_access_type = "private"
-}
-
-resource "azurerm_virtual_network" "files" {
-  name                = local.file_storage_virtual_network_name
-  resource_group_name = local.app_resource_group_name
-  location            = local.app_resource_group_location
-  address_space       = var.file_storage_virtual_network_address_space
-}
-
-resource "azurerm_subnet" "files_private_endpoint" {
-  name                 = local.file_storage_private_endpoint_subnet_name
-  resource_group_name   = local.app_resource_group_name
-  virtual_network_name  = azurerm_virtual_network.files.name
-  address_prefixes      = var.file_storage_private_endpoint_subnet_address_prefixes
-  private_endpoint_network_policies_enabled = false
-  service_endpoints     = ["Microsoft.Storage"]
-}
-
-resource "azurerm_private_dns_zone" "blob" {
-  name                = "privatelink.blob.core.windows.net"
-  resource_group_name = local.app_resource_group_name
-}
-
-resource "azurerm_private_dns_zone_virtual_network_link" "blob" {
-  name                  = "${var.file_storage_account_name}-blob-dns-link"
-  resource_group_name   = local.app_resource_group_name
-  private_dns_zone_name = azurerm_private_dns_zone.blob.name
-  virtual_network_id    = azurerm_virtual_network.files.id
-  registration_enabled  = false
-}
-
-resource "azurerm_private_endpoint" "storage_pe" {
-  name                = "${var.file_storage_account_name}-blob-pe"
-  location            = local.app_resource_group_location
-  resource_group_name = local.app_resource_group_name
-  subnet_id           = azurerm_subnet.files_private_endpoint.id
-
-  private_service_connection {
-    name                           = "${var.file_storage_account_name}-blob-psc"
-    is_manual_connection           = false
-    private_connection_resource_id = azurerm_storage_account.files.id
-    subresource_names              = ["blob"]
-  }
-
-  private_dns_zone_group {
-    name                 = "blob-dns-zone-group"
-    private_dns_zone_ids = [azurerm_private_dns_zone.blob.id]
-  }
-
-  depends_on = [azurerm_storage_account.files]
 }
 
 
@@ -176,16 +124,5 @@ resource "azurerm_role_assignment" "restapi_blob_reader" {
   scope                = azurerm_storage_account.files.id
   role_definition_name = "Storage Blob Data Reader"
   principal_id         = module.restapi_container_app.system_principal_id
-}
-
-resource "azurerm_storage_account_network_rules" "files" {
-  storage_account_id = azurerm_storage_account.files.id
-
-  default_action             = "Allow"
-  bypass                     = ["AzureServices"]
-  ip_rules                   = []
-  virtual_network_subnet_ids = [azurerm_subnet.files_private_endpoint.id]
-
-  depends_on = [azurerm_private_endpoint.storage_pe]
 }
 
