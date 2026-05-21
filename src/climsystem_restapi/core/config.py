@@ -15,7 +15,7 @@ class Settings(BaseSettings):
     api_v1_prefix: str = "/api/v1"
     database_url: str = "sqlite:///./climsystem.db"
     azure_storage_account_url: str = ""
-    azure_storage_container_name: str = "files"
+    azure_storage_container_name: str = "climsystemdatafiledev"
 
     model_config = SettingsConfigDict(
         env_file=".env",
