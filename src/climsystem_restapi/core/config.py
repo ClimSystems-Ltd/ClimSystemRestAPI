@@ -14,7 +14,7 @@ class Settings(BaseSettings):
     reload: bool = False
     api_v1_prefix: str = "/api/v1"
     database_url: str = "sqlite:///./climsystem.db"
-    azure_storage_account_url: str = ""
+    azure_storage_account_url: str = "https://climsystemdatadev.blob.core.windows.net/"
     azure_storage_container_name: str = "climsystemdatafiledev"
 
     model_config = SettingsConfigDict(
