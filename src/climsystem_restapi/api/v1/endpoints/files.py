@@ -35,3 +35,22 @@ def read_blob(
         ) from exc
 
     return BlobReadResponse(**asdict(result))
+
+
+@router.get(
+    "/debug/list",
+    summary="List blobs in configured container",
+)
+def list_blobs(
+    prefix: str | None = None,
+    blob_service: BlobStorageService = Depends(get_blob_storage_service),
+) -> list[str]:
+    try:
+        names = blob_service.list_blobs(prefix=prefix)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+        ) from exc
+
+    return names

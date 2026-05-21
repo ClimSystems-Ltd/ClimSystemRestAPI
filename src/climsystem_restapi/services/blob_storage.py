@@ -67,6 +67,20 @@ class BlobStorageService:
             size=len(data),
         )
 
+    def list_blobs(self, prefix: str | None = None) -> list[str]:
+        if not self._account_url:
+            raise ValueError("Azure Storage account URL is not configured")
+
+        client = BlobServiceClient(
+            account_url=self._account_url,
+            credential=ManagedIdentityCredential(),
+        )
+        container_client = client.get_container_client(self._container_name)
+        names: list[str] = []
+        for blob in container_client.list_blobs(name_starts_with=prefix):
+            names.append(blob.name)
+        return names
+
 
 def get_blob_storage_service() -> BlobStorageService:
     return BlobStorageService(
