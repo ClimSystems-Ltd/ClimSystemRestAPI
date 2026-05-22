@@ -43,6 +43,32 @@ def _open_zarr_dataset(zarr_root: str) -> xr.Dataset:
         return xr.open_zarr(zarr_root)
 
 
+def _summarize_dataset(ds: xr.Dataset) -> dict:
+    coordinates = {
+        "latitude": {
+            "min": float(ds.latitude.min()),
+            "max": float(ds.latitude.max()),
+        },
+        "longitude": {
+            "min": float(ds.longitude.min()),
+            "max": float(ds.longitude.max()),
+        },
+        "time": {
+            "start": str(ds.time[0].item()),
+            "end": str(ds.time[-1].item()),
+        }
+        if "time" in ds.dims
+        else None,
+    }
+
+    return {
+        "variables": list(ds.data_vars),
+        "dimensions": {dim: len(ds[dim]) for dim in ds.dims},
+        "coordinates": coordinates,
+        "attributes": ds.attrs,
+    }
+
+
 
 
 @router.get(
@@ -73,6 +99,7 @@ def _get_data(
     variables: Optional[str] = Query(None, description="List of variables to query (comma-separated)"),
     time: Optional[str] = Query(None, description="Time (YYYY-MM-DD)"),
 ):
+    result = None
     try:
         # Download blob to temp file
         service = BlobServiceClient(
@@ -100,60 +127,16 @@ def _get_data(
 
                 zarr_root = _find_zarr_root(extract_dir)
                 ds = _open_zarr_dataset(zarr_root)
+                result = _summarize_dataset(ds)
             finally:
                 shutil.rmtree(extract_dir, ignore_errors=True)
-
-            # Validate variables
-            if variables is None:
-                variables_list = list(ds.data_vars)
-            else:
-                variables_list = [v.strip() for v in variables.split(',')]
-                invalid_vars = [var for var in variables_list if var not in ds.data_vars]
-                if invalid_vars:
-                    raise HTTPException(
-                        status_code=400,
-                        detail=f"Invalid variables: {', '.join(invalid_vars)}. Available variables are: {', '.join(ds.data_vars)}",
-                    )
-
-            # Find nearest grid cell
-            nearest_lat = float(ds.latitude.sel(latitude=lat, method="nearest").item())
-            nearest_lon = float(ds.longitude.sel(longitude=lon, method="nearest").item())
-
-            result = {"latitude": nearest_lat, "longitude": nearest_lon, "values": {}}
-
-            for var in variables_list:
-                try:
-                    data_var = ds[var].sel(latitude=lat, longitude=lon, method="nearest")
-
-                    if 'time' in data_var.dims:
-                        if time is None:
-                            # return time series
-                            series = {}
-                            for t in data_var.time:
-                                try:
-                                    val = data_var.sel(time=t).item()
-                                    series[str(np.datetime_as_string(t.values, unit='s'))] = float(val)
-                                except Exception:
-                                    series[str(t.item())] = None
-                            result["values"][var] = series
-                        else:
-                            try:
-                                time_np = np.datetime64(time)
-                                val = data_var.sel(time=time_np).item()
-                                result["values"][var] = float(val)
-                            except Exception as e:
-                                raise HTTPException(status_code=400, detail=f"Invalid time or not found: {str(e)}")
-                    else:
-                        result["values"][var] = float(data_var.item())
-                except Exception as e:
-                    result["values"][var] = f"Failed to get data: {str(e)}"
-
-            return result
         finally:
             try:
                 os.remove(tmp.name)
             except Exception:
                 pass
+
+        return result
 
     except HTTPException:
         raise
@@ -168,15 +151,11 @@ def _get_data(
 )
 def data_read(
     request: BlobReadRequest,
-    lat: float = Query(..., description="Latitude"),
-    lon: float = Query(..., description="Longitude"),
-    variables: Optional[str] = Query(None, description="List of variables to query (comma-separated)"),
-    time: Optional[str] = Query(None, description="Time (YYYY-MM-DD)"),
 ):
     # Use container from settings and blob name from request body
     container = settings.azure_storage_container_name
     zarr_path = request.blob_name
-    return _get_data(container, zarr_path, lat=lat, lon=lon, variables=variables, time=time)
+    return _get_data(container, zarr_path)
 
 
 @router.post(
