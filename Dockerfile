@@ -7,9 +7,22 @@ WORKDIR /app
 
 RUN pip install --no-cache-dir --upgrade pip
 
+# Install system packages required to build some scientific packages if wheels
+# are not available on the target platform. This is optional but prevents
+# runtime ModuleNotFoundError when packages like numpy are compiled from source.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+       build-essential \
+       gcc \
+       gfortran \
+       libopenblas-dev \
+       liblapack-dev \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY pyproject.toml README.md ./
 COPY src ./src
 
+# Install the package (runtime deps come from pyproject.toml)
 RUN pip install --no-cache-dir .
 
 EXPOSE 8000
