@@ -66,39 +66,3 @@ variable "backend_container_app_environment_variables" {
   default     = {}
 }
 
-variable "create_network_resources" {
-  description = "Whether Terraform should create the VNet, delegated subnet, private endpoint subnet, and private DNS resources."
-  type        = bool
-  default     = true
-}
-
-variable "vnet_name" {
-  type    = string
-  default = "climsystem-vnet"
-}
-
-variable "vnet_address_space" {
-  type    = list(string)
-  default = ["10.50.0.0/16"]
-}
-
-variable "aca_subnet_name" {
-  type    = string
-  default = "aca-subnet"
-}
-
-variable "aca_subnet_address_prefixes" {
-  type    = list(string)
-  default = ["10.50.1.0/24"]
-}
-
-variable "private_endpoint_subnet_name" {
-  type    = string
-  default = "private-endpoint-subnet"
-}
-
-variable "private_endpoint_subnet_address_prefixes" {
-  type    = list(string)
-  default = ["10.50.2.0/24"]
-}
-

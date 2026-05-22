@@ -29,56 +29,6 @@ locals {
   create_acr                  = var.create_shared_resources && var.create_acr
 }
 
-resource "azurerm_virtual_network" "vnet" {
-  count               = var.create_network_resources ? 1 : 0
-  name                = var.vnet_name
-  location            = local.app_resource_group_location
-  resource_group_name = local.app_resource_group_name
-  address_space       = var.vnet_address_space
-}
-
-resource "azurerm_subnet" "aca" {
-  count                = var.create_network_resources ? 1 : 0
-  name                 = var.aca_subnet_name
-  resource_group_name  = local.app_resource_group_name
-  virtual_network_name = azurerm_virtual_network.vnet[0].name
-  address_prefixes     = var.aca_subnet_address_prefixes
-
-  delegation {
-    name = "aca-delegation"
-
-    service_delegation {
-      name    = "Microsoft.App/environments"
-      actions = ["Microsoft.Network/virtualNetworks/subnets/action"]
-    }
-  }
-}
-
-resource "azurerm_subnet" "private_endpoint" {
-  count                = var.create_network_resources ? 1 : 0
-  name                 = var.private_endpoint_subnet_name
-  resource_group_name  = local.app_resource_group_name
-  virtual_network_name = azurerm_virtual_network.vnet[0].name
-  address_prefixes     = var.private_endpoint_subnet_address_prefixes
-
-  private_endpoint_network_policies_enabled = false
-}
-
-resource "azurerm_private_dns_zone" "blob" {
-  count               = var.create_network_resources ? 1 : 0
-  name                = "privatelink.blob.core.windows.net"
-  resource_group_name = local.app_resource_group_name
-}
-
-resource "azurerm_private_dns_zone_virtual_network_link" "blob" {
-  count                 = var.create_network_resources ? 1 : 0
-  name                  = "${var.vnet_name}-blob-link"
-  resource_group_name    = local.app_resource_group_name
-  private_dns_zone_name  = azurerm_private_dns_zone.blob[0].name
-  virtual_network_id     = azurerm_virtual_network.vnet[0].id
-  registration_enabled   = false
-}
-
 resource "azurerm_log_analytics_workspace" "laws" {
 name = "${var.environment_name}-logs"
 location = local.app_resource_group_location
@@ -96,7 +46,6 @@ resource "azurerm_storage_account" "files" {
 
   allow_nested_items_to_be_public = false
   min_tls_version                 = "TLS1_2"
-  public_network_access_enabled   = var.create_network_resources ? false : true
 }
 
 resource "azurerm_storage_container" "files" {
@@ -112,8 +61,6 @@ resource "azurerm_container_app_environment" "env" {
   location            = local.app_resource_group_location
   resource_group_name = local.app_resource_group_name
   log_analytics_workspace_id = azurerm_log_analytics_workspace.laws.id
-  infrastructure_subnet_id    = var.create_network_resources ? azurerm_subnet.aca[0].id : null
-  internal_load_balancer_enabled = false
 }
 
 module "acr" {
@@ -177,28 +124,5 @@ resource "azurerm_role_assignment" "restapi_blob_reader" {
   scope                = azurerm_storage_account.files.id
   role_definition_name = "Storage Blob Data Reader"
   principal_id         = module.restapi_container_app.system_principal_id
-}
-
-resource "azurerm_private_endpoint" "files_blob" {
-  count               = var.create_network_resources ? 1 : 0
-  name                = "${var.file_storage_account_name}-pe-blob"
-  location            = local.app_resource_group_location
-  resource_group_name = local.app_resource_group_name
-  subnet_id           = azurerm_subnet.private_endpoint[0].id
-
-  private_service_connection {
-    name                           = "${var.file_storage_account_name}-blob-connection"
-    private_connection_resource_id = azurerm_storage_account.files.id
-    is_manual_connection           = false
-    subresource_names              = ["blob"]
-  }
-}
-
-resource "azurerm_private_dns_zone_group" "files_blob" {
-  count               = var.create_network_resources ? 1 : 0
-  name                = "blob-dns-zone-group"
-  private_endpoint_id  = azurerm_private_endpoint.files_blob[0].id
-
-  private_dns_zone_ids = [azurerm_private_dns_zone.blob[0].id]
 }
 

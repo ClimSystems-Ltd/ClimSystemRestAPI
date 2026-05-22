@@ -9,16 +9,8 @@ create_acr_resource_group = false
 create_acr = false
 keyvault_name       = "restapikv-dev"
 restapi_container_app_name  = "restapi-dev"
-file_storage_account_name = "climsystemdatadev"
-file_storage_container_name = "climsystemdatafiledev"
-
-create_network_resources = true
-vnet_name = "climsys-vnet-dev"
-vnet_address_space = ["10.50.0.0/16"]
-aca_subnet_name = "aca-subnet-dev"
-aca_subnet_address_prefixes = ["10.50.1.0/24"]
-private_endpoint_subnet_name = "private-endpoint-subnet-dev"
-private_endpoint_subnet_address_prefixes = ["10.50.2.0/24"]
+file_storage_account_name = "climsystemdata"
+file_storage_container_name = "climsystemdata"
 
 environment_name    = "restapi-app-env-dev"
 tfstate_resource_group = "climsys-tf-dev"
