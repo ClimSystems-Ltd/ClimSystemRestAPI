@@ -23,6 +23,26 @@ from climsystem_restapi.services.blob_storage import (
 router = APIRouter()
 
 
+def _find_zarr_root(extract_dir: str) -> str:
+    """Return the directory that contains the Zarr group metadata."""
+    for root, _, files in os.walk(extract_dir):
+        if "zarr.json" in files or ".zgroup" in files or ".zmetadata" in files:
+            return root
+    return extract_dir
+
+
+def _open_zarr_dataset(zarr_root: str) -> xr.Dataset:
+    """Open a Zarr v3 dataset first, then fall back to xarray defaults."""
+    try:
+        return xr.open_zarr(zarr_root, zarr_version=3)
+    except TypeError:
+        # Older xarray versions may not accept zarr_version.
+        return xr.open_zarr(zarr_root)
+    except Exception:
+        # If the store is actually v2 or the explicit v3 hint fails, try default.
+        return xr.open_zarr(zarr_root)
+
+
 
 
 @router.get(
@@ -78,8 +98,8 @@ def _get_data(
                 with zipfile.ZipFile(tmp.name, "r") as archive:
                     archive.extractall(extract_dir)
 
-                zarr_root = extract_dir
-                ds = xr.open_zarr(zarr_root)
+                zarr_root = _find_zarr_root(extract_dir)
+                ds = _open_zarr_dataset(zarr_root)
             finally:
                 shutil.rmtree(extract_dir, ignore_errors=True)
 
