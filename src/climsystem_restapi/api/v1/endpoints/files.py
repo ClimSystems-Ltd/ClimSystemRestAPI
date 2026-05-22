@@ -1,11 +1,12 @@
 from dataclasses import asdict
 import os
+import shutil
 import tempfile
+import zipfile
 from typing import Optional
 
 import numpy as np
 import xarray as xr
-from zarr.storage import ZipStore
 from azure.storage.blob import BlobServiceClient
 from azure.core.exceptions import ResourceNotFoundError
 from azure.identity import ManagedIdentityCredential
@@ -72,8 +73,15 @@ def _get_data(
             tmp.flush()
             tmp.close()
 
-            store = ZipStore(tmp.name)
-            ds = xr.open_zarr(store)
+            extract_dir = tempfile.mkdtemp(prefix="zarr_extract_")
+            try:
+                with zipfile.ZipFile(tmp.name, "r") as archive:
+                    archive.extractall(extract_dir)
+
+                zarr_root = extract_dir
+                ds = xr.open_zarr(zarr_root)
+            finally:
+                shutil.rmtree(extract_dir, ignore_errors=True)
 
             # Validate variables
             if variables is None:
