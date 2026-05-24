@@ -15,14 +15,6 @@ tfstate_key = "restapi-qa.tfstate"
 file_storage_account_name = "climsystemdataqa"
 file_storage_container_name = "climsystemdatafileqa"
 
-create_network_resources = true
-vnet_name = "climsys-vnet-qa"
-vnet_address_space = ["10.51.0.0/16"]
-aca_subnet_name = "aca-subnet-qa"
-aca_subnet_address_prefixes = ["10.51.1.0/24"]
-private_endpoint_subnet_name = "private-endpoint-subnet-qa"
-private_endpoint_subnet_address_prefixes = ["10.51.2.0/24"]
-
 # Backend container app non-sensitive environment variables
 backend_container_app_environment_variables = {
   FRONTEND_URL                          = "https://dashboard-frontend-qa.bluedesert-b3f56e2f.australiasoutheast.azurecontainerapps.io"
