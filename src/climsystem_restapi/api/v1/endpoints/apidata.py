@@ -155,6 +155,7 @@ def list_blobs(
 )
 async def data_read(request: RegionDataRequest) -> dict:
     args = _normalize_region_args(request.model_dump())
+    region = args["region"]
     zarr_path = args["zarr_path"]
 
     if len(args["kind"]) == 0 or any(kind not in ["data", "change", "score"] for kind in args["kind"]):
