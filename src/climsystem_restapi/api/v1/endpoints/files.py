@@ -144,6 +144,11 @@ def _get_data(
         raise HTTPException(status_code=500, detail=str(e))
 
 
+def _read_fixed_zarr_blob(blob_name: str) -> dict:
+    """Read a fixed Zarr zip blob from the configured default container and return a dataset summary."""
+    return _get_data(settings.azure_storage_container_name, blob_name)
+
+
 
 @router.post(
     "/data/read",
@@ -156,6 +161,16 @@ def data_read(
     container = settings.azure_storage_container_name
     zarr_path = request.blob_name
     return _get_data(container, zarr_path)
+
+
+@router.get(
+    "/data/read",
+    summary="Read summary data from specific Zarr blob (blob name provided as query parameter for testing)",
+)
+def data_read_newzealand_heatwave_days(request: BlobReadRequest) -> dict:
+    container = settings.azure_storage_container_name
+    zarr_path = request.blob_name
+    return _read_fixed_zarr_blob(zarr_path)
 
 
 @router.post(
