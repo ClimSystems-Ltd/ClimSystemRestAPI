@@ -19,7 +19,6 @@ from azure.identity import ManagedIdentityCredential
 from azure.storage.blob import BlobServiceClient
 from xarray.tutorial import version
 
-from climsystem_restapi.api.v1.endpoints.apidata import GLOBAL_PARAS
 from climsystem_restapi.core.config import settings
 import xarray as xr, rioxarray as rio, numpy as np, os, glob, uuid, traceback, datetime
 from ..utils.gets import get_curve, get_distance_coast, get_value_from_NSEW_tile
