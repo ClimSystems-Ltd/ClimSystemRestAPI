@@ -14,7 +14,7 @@ class BlobReadRequest(BaseModel):
 
 
 class RegionDataRequest(BaseModel):
-    zarr_path: list[str] = Field(default_factory=list)
+    zarr_path: str | list[str] | None = None
     year: list[int] = Field(default_factory=list)
     month: list[int] = Field(default_factory=list)
     cat: list[str] = Field(default_factory=list)

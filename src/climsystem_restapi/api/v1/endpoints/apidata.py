@@ -156,7 +156,19 @@ def list_blobs(
 async def data_read(request: RegionDataRequest) -> dict:
     args = _normalize_region_args(request.model_dump())
     region = args["region"]
-    zarr_path = args["zarr_path"]
+    zarr_path = args.get("zarr_path") or []
+    if not zarr_path and args.get("blob_name"):
+        zarr_path = [args["blob_name"]]
+    elif isinstance(zarr_path, str):
+        zarr_path = [zarr_path]
+
+    if not zarr_path:
+        return JSONResponse(
+            status_code=400,
+            content={"INFO": 'The request must include either "zarr_path" or "blob_name".'},
+        )
+
+    args["zarr_path"] = zarr_path
 
     if len(args["kind"]) == 0 or any(kind not in ["data", "change", "score"] for kind in args["kind"]):
         return JSONResponse(
