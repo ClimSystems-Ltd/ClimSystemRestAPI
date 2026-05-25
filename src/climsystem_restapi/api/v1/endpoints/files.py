@@ -148,22 +148,7 @@ def _read_fixed_zarr_blob(blob_name: str) -> dict:
     """Read a fixed Zarr zip blob from the configured default container and return a dataset summary."""
     return _get_data(settings.azure_storage_container_name, blob_name)
 
-
-
 @router.post(
-    "/data/read",
-    summary="Read point data from a zipped Zarr (blob name provided in request body)",
-)
-def data_read(
-    request: BlobReadRequest,
-):
-    # Use container from settings and blob name from request body
-    container = settings.azure_storage_container_name
-    zarr_path = request.blob_name
-    return _get_data(container, zarr_path)
-
-
-@router.get(
     "/data/read",
     summary="Read summary data from specific Zarr blob (blob name provided as query parameter for testing)",
 )
@@ -171,29 +156,3 @@ def data_read_newzealand_heatwave_days(request: BlobReadRequest) -> dict:
     container = settings.azure_storage_container_name
     zarr_path = request.blob_name
     return _read_fixed_zarr_blob(zarr_path)
-
-
-@router.post(
-    "/read",
-    summary="Read a blob file by name provided in the request body",
-    response_model=BlobReadResponse,
-)
-def read_blob(
-    request: BlobReadRequest,
-    blob_service: BlobStorageService = Depends(get_blob_storage_service),
-) -> BlobReadResponse:
-    blob_name = request.blob_name
-    try:
-        result = blob_service.read_blob(blob_name)
-    except ValueError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=str(exc),
-        ) from exc
-    except ResourceNotFoundError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Blob '{blob_name}' was not found",
-        ) from exc
-
-    return BlobReadResponse(**asdict(result))
