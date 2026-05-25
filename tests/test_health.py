@@ -1,7 +1,7 @@
 from fastapi.testclient import TestClient
 
 from climsystem_restapi.main import app
-from climsystem_restapi.api.v1.endpoints.files import get_blob_storage_service
+from climsystem_restapi.api.v1.endpoints.apidata import get_blob_storage_service
 from climsystem_restapi.services.blob_storage import BlobReadResult
 
 

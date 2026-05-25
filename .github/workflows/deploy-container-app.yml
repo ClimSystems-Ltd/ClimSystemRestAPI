@@ -174,7 +174,7 @@ jobs:
           docker push $ACR_NAME.azurecr.io/$IMAGE_NAME:$IMAGE_TAG
       - name: Cooldown before deploy
         if: ${{ inputs.build_image }}
-        run: sleep 60
+        run: sleep 10
 
       - name: Deploy to Azure Container App
         run: |
