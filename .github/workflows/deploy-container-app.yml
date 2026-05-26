@@ -170,7 +170,7 @@ jobs:
 
           echo "Building image: $ACR_NAME.azurecr.io/$IMAGE_NAME:$IMAGE_TAG"
                 
-          docker build -t $ACR_NAME.azurecr.io/$IMAGE_NAME:$IMAGE_TAG .
+          docker build --build-arg PROJECT_VERSION=$IMAGE_TAG -t $ACR_NAME.azurecr.io/$IMAGE_NAME:$IMAGE_TAG .
           docker push $ACR_NAME.azurecr.io/$IMAGE_NAME:$IMAGE_TAG
       - name: Cooldown before deploy
         if: ${{ inputs.build_image }}
