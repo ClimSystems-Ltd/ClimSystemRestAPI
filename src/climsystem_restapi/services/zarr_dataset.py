@@ -18,6 +18,7 @@ from azure.core.exceptions import ResourceNotFoundError
 from azure.identity import ManagedIdentityCredential
 from azure.storage.blob import BlobServiceClient
 from xarray.tutorial import version
+import logging
 try:
     import rasterio as rio
 except Exception:
@@ -26,6 +27,8 @@ except Exception:
 from climsystem_restapi.core.config import settings
 from ..utils.gets import get_curve, get_distance_coast, get_value_from_NSEW_tile
 from ..utils.methods import cluster_centers, cluster_breaks
+
+logger = logging.getLogger(__name__)
 
 
 class ZarrDatasetService:
@@ -156,6 +159,7 @@ class ZarrDatasetService:
     async def get_info_v3(self, fns, version, cat, GLOBAL_PARAS=None):
             vns, units, results, resolution, source, coverage = [], {}, {}, {}, {}, {}
             version_paras = GLOBAL_PARAS[version] if GLOBAL_PARAS else {}
+            logger.info(f"get_info_v3: fns={fns} version={version} PATH_PARA={version_paras.get('PATH_PARA')}")
             path_para = version_paras.get('PATH_PARA')
             for fn in fns:
                 dataset_context = nullcontext(self.read_dataset(fn)) if fn.endswith(".zarr.zip") else xr.open_dataset(fn)
@@ -223,7 +227,9 @@ class ZarrDatasetService:
         smart_sel=None,
     ):
         # Safely retrieve breaks/centers and path settings from GLOBAL_PARAS; avoid KeyError when config missing
+        
         version_paras = GLOBAL_PARAS[version] if GLOBAL_PARAS else {}
+        logger.info(f"get_data_v3: fns={fns} version={version} lat={opt_crs.get('lat')} lon={opt_crs.get('lon')} year={opt_crs.get('year')} kind={opt_crs.get('kind')}")
         breaks_map = version_paras.get('breaks') or {}
         centers_map = version_paras.get('centers') or {}
         try:
