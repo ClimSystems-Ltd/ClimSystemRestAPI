@@ -21,6 +21,16 @@ RUN apt-get update \
        gfortran \
        libopenblas-dev \
        liblapack-dev \
+         # system libraries required by GDAL/PROJ for rasterio and geospatial libs
+         gdal-bin \
+         libgdal-dev \
+         libproj-dev \
+         proj-bin \
+         proj-data \
+         pkg-config \
+         libgeos-dev \
+         libjpeg-dev \
+         libpng-dev \
     && rm -rf /var/lib/apt/lists/*
 
 COPY pyproject.toml README.md ./

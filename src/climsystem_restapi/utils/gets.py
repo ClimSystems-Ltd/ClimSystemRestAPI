@@ -52,17 +52,21 @@ def get_fns(lat, lng, variables, version, COUNTRIES_SHP=None, GLOBAL_PARAS=None)
 
     fns = []
     for var_name in variables:
+        # safe access to configured paths
+        version_paras = GLOBAL_PARAS.get(version, {}) if GLOBAL_PARAS else {}
+        path_region = version_paras.get('PATH_REGION_DATA', '')
+        path_global = version_paras.get('PATH_GLOBAL_DATA', '')
         if version in ['v1']: # get source data full-path by "country->continent->CHIRPS2->global" level
-            country_filenames = glob.glob(os.path.join(GLOBAL_PARAS[version]['PATH_REGION_DATA'],var_name,'%s_%s*.nc' % (country_name,var_name)))
-            continent_filenames  = glob.glob(os.path.join(GLOBAL_PARAS[version]['PATH_REGION_DATA'],var_name,'%s_%s*.nc' % (continent_name,var_name)))
-            chirps2_filenames = glob.glob(os.path.join(GLOBAL_PARAS[version]['PATH_REGION_DATA'],var_name,'%s_%s*.nc' % ('CHIRPS2',var_name)))
-            global_filenames  = glob.glob(os.path.join(GLOBAL_PARAS[version]['PATH_GLOBAL_DATA'],         '%s_%s*.nc' % ('Global',var_name)))
+            country_filenames = glob.glob(os.path.join(path_region,var_name,'%s_%s*.nc' % (country_name,var_name)))
+            continent_filenames  = glob.glob(os.path.join(path_region,var_name,'%s_%s*.nc' % (continent_name,var_name)))
+            chirps2_filenames = glob.glob(os.path.join(path_region,var_name,'%s_%s*.nc' % ('CHIRPS2',var_name)))
+            global_filenames  = glob.glob(os.path.join(path_global,         '%s_%s*.nc' % ('Global',var_name)))
         elif version in ['v2', 'v3']: # get source data full-path by "country->caribbean->continent->CHIRPS2->global" level
-            country_filenames = glob.glob(os.path.join(GLOBAL_PARAS[version]['PATH_REGION_DATA'],var_name,'%s_%s*.nc4' % (country_name,var_name)))
-            caribbean_filenames  = glob.glob(os.path.join(GLOBAL_PARAS[version]['PATH_REGION_DATA'],var_name,'%s_%s*.nc4' % ('Caribbean',var_name)))
-            continent_filenames  = glob.glob(os.path.join(GLOBAL_PARAS[version]['PATH_REGION_DATA'],var_name,'%s_%s*.nc4' % (continent_name,var_name)))
-            chirps2_filenames = glob.glob(os.path.join(GLOBAL_PARAS[version]['PATH_REGION_DATA'],var_name,'%s_%s*.nc4' % ('CHIRPS2',var_name)))
-            global_filenames  = glob.glob(os.path.join(GLOBAL_PARAS[version]['PATH_GLOBAL_DATA'],         '%s_%s*.nc4' % ('Global',var_name)))
+            country_filenames = glob.glob(os.path.join(path_region,var_name,'%s_%s*.nc4' % (country_name,var_name)))
+            caribbean_filenames  = glob.glob(os.path.join(path_region,var_name,'%s_%s*.nc4' % ('Caribbean',var_name)))
+            continent_filenames  = glob.glob(os.path.join(path_region,var_name,'%s_%s*.nc4' % (continent_name,var_name)))
+            chirps2_filenames = glob.glob(os.path.join(path_region,var_name,'%s_%s*.nc4' % ('CHIRPS2',var_name)))
+            global_filenames  = glob.glob(os.path.join(path_global,         '%s_%s*.nc4' % ('Global',var_name)))
         else: return 'Error: the API version.'
 
         if country_filenames:
@@ -80,7 +84,10 @@ def get_fns(lat, lng, variables, version, COUNTRIES_SHP=None, GLOBAL_PARAS=None)
 
 def get_nearest_distance(coords, request_coords, k=1, p=2):
     import numpy as np
-    from scipy import spatial
+    try:
+        from scipy import spatial
+    except Exception:
+        spatial = None
     def transform_coordinates(coords):
         """ Transform coordinates from geodetic to cartesian
 
@@ -119,7 +126,11 @@ def get_nearest_distance(coords, request_coords, k=1, p=2):
 
 def get_value_from_NSEW_tile(lat, lon, path='/media/AsustorOne_Shared/Global_landcover_data/Global_GLC_FCS30_2020', offset=0, **kwargs):
 
-    import pyproj, os, numpy as np, rioxarray as rio
+    try:
+        import pyproj, os, numpy as np, rioxarray as rio
+    except Exception:
+        import pyproj, os, numpy as np
+        rio = None
     from shapely.geometry import Point
     from shapely.ops import transform
 
@@ -189,7 +200,11 @@ def get_values_latlngs(source, var_name=None, latlng=None, latlng_list=None, met
         except TypeError: # not iterable
             return False
 
-    import numpy as np, xarray as xr, rioxarray as rio, gc
+    try:
+        import numpy as np, xarray as xr, rioxarray as rio, gc
+    except Exception:
+        import numpy as np, xarray as xr, gc
+        rio = None
 
     ds, da, latlng_list = 0, 0, latlng or latlng_list
     if isinstance(source,(str)):
@@ -244,7 +259,7 @@ def get_values_latlngs(source, var_name=None, latlng=None, latlng_list=None, met
 
     if latlng_list is None:
         if 'latlng_list' in kwargs:
-            latlng_list = kwarge['latlng_list']
+            latlng_list = kwargs['latlng_list']
         else:
             del source,ds; gc.collect()
             return da

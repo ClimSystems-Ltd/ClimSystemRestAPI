@@ -18,6 +18,10 @@ from azure.core.exceptions import ResourceNotFoundError
 from azure.identity import ManagedIdentityCredential
 from azure.storage.blob import BlobServiceClient
 from xarray.tutorial import version
+try:
+    import rasterio as rio
+except Exception:
+    rio = None
 
 from climsystem_restapi.core.config import settings
 from ..utils.gets import get_curve, get_distance_coast, get_value_from_NSEW_tile
@@ -218,8 +222,23 @@ class ZarrDatasetService:
         LANDLINE=None,
         smart_sel=None,
     ):
-        breaks = GLOBAL_PARAS[version]['breaks'][opt_crs['nscore']]
-        centers = GLOBAL_PARAS[version]['centers'][opt_crs['nscore']]
+        # Safely retrieve breaks/centers and path settings from GLOBAL_PARAS; avoid KeyError when config missing
+        version_paras = GLOBAL_PARAS.get(version, {}) if GLOBAL_PARAS else {}
+        breaks_map = version_paras.get('breaks') or {}
+        centers_map = version_paras.get('centers') or {}
+        try:
+            breaks = breaks_map[opt_crs.get('nscore')]
+        except Exception:
+            breaks = {}
+        try:
+            centers = centers_map[opt_crs.get('nscore')]
+        except Exception:
+            centers = {}
+
+        # safe path variables (use empty string as fallback to avoid TypeError with os.path.join)
+        path_para = version_paras.get('PATH_PARA', '')
+        path_region_data = version_paras.get('PATH_REGION_DATA', '')
+        path_global_data = version_paras.get('PATH_GLOBAL_DATA', '')
 
         vns, value, score, change, units, score_units, change_units, cat, coverage = [], [], [], [], {}, {}, {}, {}, {}
 
@@ -267,7 +286,7 @@ class ZarrDatasetService:
                     if vn in ["KBDI_Fire_Risk", "FFDI_Fire_Risk", "Forest_Fire_Danger_Index"]:
                         fu = fu.load()
                         for i in range(fu.point.size):
-                            Landcover = get_value_from_NSEW_tile(tmp_crs['lat'][i], tmp_crs['lon'][i], path=os.path.join(GLOBAL_PARAS[version]['PATH_PARA'],'Global_GLC_FCS30_2020'), offset=0.0015)
+                            Landcover = get_value_from_NSEW_tile(tmp_crs['lat'][i], tmp_crs['lon'][i], path=os.path.join(path_para,'Global_GLC_FCS30_2020'), offset=0.0015)
                             Vegeta_Coverage = (np.where((10<=Landcover) & (Landcover<=180), 1, 0).sum() / Landcover.size) if not Landcover is None else 1
                             fu.loc[{'point':i}] = fu.sel(point=i) * Vegeta_Coverage
                             print(f'INFO:     {vn}.Point.{i}.Vegeta_Coverage: {Vegeta_Coverage*100:.02f}%')
@@ -289,7 +308,7 @@ class ZarrDatasetService:
                             bl = xr.where(np.isnan(bl), fillnan, bl)
 
                         # get anomaly
-                        anomalys = xr.open_mfdataset( glob.glob(os.path.join(GLOBAL_PARAS[version]['PATH_PARA'], 'Anomalys*%s*' % vn, '*.nc4')) )['anomaly']
+                        anomalys = xr.open_mfdataset( glob.glob(os.path.join(path_para, 'Anomalys*%s*' % vn, '*.nc4')) )['anomaly']
                         anomaly = smart_sel(anomalys, tmp_crs)
                         if isinstance(anomaly, str): return {'INFO': anomaly}
 
@@ -310,7 +329,7 @@ class ZarrDatasetService:
                             bl = xr.where(np.isnan(bl), fillnan, bl)
 
                         # get change
-                        chgs = xr.open_mfdataset( glob.glob(os.path.join(GLOBAL_PARAS[version]['PATH_PARA'], 'Changes*%s*' % vn, '*.nc4')) )['change']
+                        chgs = xr.open_mfdataset( glob.glob(os.path.join(path_para, 'Changes*%s*' % vn, '*.nc4')) )['change']
                         chg = smart_sel(chgs, tmp_crs)
                         if isinstance(chg, str): return {'INFO': chg}
 
@@ -331,7 +350,7 @@ class ZarrDatasetService:
                             bl = xr.where(np.isnan(bl), fillnan, bl)
 
                         # get ptn
-                        ptns = xr.open_mfdataset( glob.glob(os.path.join(GLOBAL_PARAS[version]['PATH_PARA'], 'Patterns*%s*' % vn, '*.nc4')) )['pattern']
+                        ptns = xr.open_mfdataset( glob.glob(os.path.join(path_para, 'Patterns*%s*' % vn, '*.nc4')) )['pattern']
                         ptn = smart_sel(ptns, tmp_crs)
                         if isinstance(ptn, str): return {'INFO': ptn}
 
@@ -352,7 +371,7 @@ class ZarrDatasetService:
                             bl = xr.where(np.isnan(bl), fillnan, bl)
 
                         # get ptn
-                        ptns = xr.open_mfdataset( glob.glob(os.path.join(GLOBAL_PARAS[version]['PATH_PARA'], 'Patterns*%s*' % vn, '*.nc4')) )['pattern']
+                        ptns = xr.open_mfdataset( glob.glob(os.path.join(path_para, 'Patterns*%s*' % vn, '*.nc4')) )['pattern']
                         ptn = smart_sel(ptns, tmp_crs)
                         if isinstance(ptn, str): return {'INFO': ptn}
 
@@ -376,7 +395,7 @@ class ZarrDatasetService:
                             bl = xr.where(np.isnan(bl), fillnan, bl)
 
                         # get ptn
-                        ptns = xr.open_mfdataset( glob.glob(os.path.join(GLOBAL_PARAS[version]['PATH_PARA'], 'Patterns*%s*' % vn, '*.nc4')) )['pattern']
+                        ptns = xr.open_mfdataset( glob.glob(os.path.join(path_para, 'Patterns*%s*' % vn, '*.nc4')) )['pattern']
                         ptn = smart_sel(ptns, tmp_crs)
                         if isinstance(ptn, str): return {'INFO': ptn}
 
@@ -400,7 +419,7 @@ class ZarrDatasetService:
                             bl = xr.where(np.isnan(bl), fillnan, bl)
 
                         # get ptn
-                        ptns = xr.open_mfdataset( glob.glob(os.path.join(GLOBAL_PARAS[version]['PATH_PARA'], 'Patterns*%s*' % vn, '*.nc4')) )['pattern']
+                        ptns = xr.open_mfdataset( glob.glob(os.path.join(path_para, 'Patterns*%s*' % vn, '*.nc4')) )['pattern']
                         ptn = smart_sel(ptns, tmp_crs)
                         if isinstance(ptn, str): return {'INFO': ptn}
 
@@ -421,7 +440,7 @@ class ZarrDatasetService:
                             bl = xr.where(np.isnan(bl), fillnan, bl)
 
                         # get ptn
-                        ptns = xr.open_mfdataset( glob.glob(os.path.join(GLOBAL_PARAS[version]['PATH_PARA'], 'Patterns*%s*' % vn, '*.nc4')) )['pattern']
+                        ptns = xr.open_mfdataset( glob.glob(os.path.join(path_para, 'Patterns*%s*' % vn, '*.nc4')) )['pattern']
                         ptn = smart_sel(ptns, tmp_crs)
                         if isinstance(ptn, str): return {'INFO': ptn}
 
@@ -445,7 +464,7 @@ class ZarrDatasetService:
                             bl = xr.where(np.isnan(bl), fillnan, bl)
 
                         # get ptn
-                        ptns = xr.open_mfdataset( glob.glob(os.path.join(GLOBAL_PARAS[version]['PATH_PARA'], 'Patterns*%s*' % vn, '*.nc4')) )['pattern']
+                        ptns = xr.open_mfdataset( glob.glob(os.path.join(path_para, 'Patterns*%s*' % vn, '*.nc4')) )['pattern']
                         ptn = smart_sel(ptns, tmp_crs)
                         if isinstance(ptn, str): return {'INFO': ptn}
 
@@ -469,7 +488,7 @@ class ZarrDatasetService:
                             bl = xr.where(np.isnan(bl), fillnan, bl)
 
                         # get ptn
-                        ptns = xr.open_mfdataset( glob.glob(os.path.join(GLOBAL_PARAS[version]['PATH_PARA'], 'Patterns*%s*' % vn, '*.nc4')) )['pattern']
+                        ptns = xr.open_mfdataset( glob.glob(os.path.join(path_para, 'Patterns*%s*' % vn, '*.nc4')) )['pattern']
                         ptn = smart_sel(ptns, tmp_crs)
                         if isinstance(ptn, str): return {'INFO': ptn}
 
@@ -493,7 +512,7 @@ class ZarrDatasetService:
                             bl = xr.where(np.isnan(bl), fillnan, bl)
 
                         # get ptn
-                        ptns = xr.open_mfdataset( glob.glob(os.path.join(GLOBAL_PARAS[version]['PATH_PARA'], 'Patterns*%s*' % vn, '*.nc4')) )['pattern']
+                        ptns = xr.open_mfdataset( glob.glob(os.path.join(path_para, 'Patterns*%s*' % vn, '*.nc4')) )['pattern']
                         ptn = smart_sel(ptns, tmp_crs)
                         if isinstance(ptn, str): return {'INFO': ptn}
 
@@ -514,7 +533,7 @@ class ZarrDatasetService:
                             bl = xr.where(np.isnan(bl), fillnan, bl)
 
                         # get ptn
-                        ptns = xr.open_mfdataset( glob.glob(os.path.join(GLOBAL_PARAS[version]['PATH_PARA'], 'Patterns*%s*' % vn, '*.nc4')) )['pattern']
+                        ptns = xr.open_mfdataset( glob.glob(os.path.join(path_para, 'Patterns*%s*' % vn, '*.nc4')) )['pattern']
                         ptn = smart_sel(ptns, tmp_crs)
                         if isinstance(ptn, str): return {'INFO': ptn}
 
@@ -548,7 +567,7 @@ class ZarrDatasetService:
                         if 'define_baseline' in tmp_crs and vn in tmp_crs['define_baseline']: bl = bl.where(False, 0) + tmp_crs['define_baseline'][vn]
 
                         # get anomaly
-                        anomalys = xr.open_mfdataset( glob.glob(os.path.join(GLOBAL_PARAS[version]['PATH_PARA'], 'Anomalys*%s*' % vn, '*.nc4')) )['anomaly']
+                        anomalys = xr.open_mfdataset( glob.glob(os.path.join(path_para, 'Anomalys*%s*' % vn, '*.nc4')) )['anomaly']
                         anomaly = smart_sel(anomalys, tmp_crs)
                         if isinstance(anomaly, str): return {'INFO': anomaly}
 
@@ -572,7 +591,7 @@ class ZarrDatasetService:
                         if 'define_baseline' in tmp_crs and vn in tmp_crs['define_baseline']: bl = bl.where(False, 0) + tmp_crs['define_baseline'][vn]
 
                         # get change
-                        chgs = xr.open_mfdataset( glob.glob(os.path.join(GLOBAL_PARAS[version]['PATH_PARA'], 'Changes*%s*' % vn, '*.nc4')) )['change']
+                        chgs = xr.open_mfdataset( glob.glob(os.path.join(path_para, 'Changes*%s*' % vn, '*.nc4')) )['change']
                         chg = smart_sel(chgs, tmp_crs)
                         if isinstance(chg, str): return {'INFO': chg}
 
@@ -596,7 +615,7 @@ class ZarrDatasetService:
                         if 'define_baseline' in tmp_crs and vn in tmp_crs['define_baseline']: bl = bl.where(False, 0) + tmp_crs['define_baseline'][vn]
 
                         # get ptn
-                        chgs = xr.open_mfdataset( glob.glob(os.path.join(GLOBAL_PARAS[version]['PATH_PARA'], 'Changes*%s*' % vn, '*.nc4')) )['change']
+                        chgs = xr.open_mfdataset( glob.glob(os.path.join(path_para, 'Changes*%s*' % vn, '*.nc4')) )['change']
                         chg = smart_sel(chgs, tmp_crs)
                         if isinstance(chg, str): return {'INFO': chg}
 
@@ -623,7 +642,7 @@ class ZarrDatasetService:
                         if 'define_baseline' in tmp_crs and vn in tmp_crs['define_baseline']: bl = bl.where(False, 0) + tmp_crs['define_baseline'][vn]
 
                         # get ptn
-                        ptns = xr.open_mfdataset( glob.glob(os.path.join(GLOBAL_PARAS[version]['PATH_PARA'], 'Patterns*%s*' % vn, '*.nc4')) )['pattern']
+                        ptns = xr.open_mfdataset( glob.glob(os.path.join(path_para, 'Patterns*%s*' % vn, '*.nc4')) )['pattern']
                         ptns.name = f'{vn}.{ptns.name}'
                         ptn = smart_sel(ptns, tmp_crs)
                         if isinstance(ptn, str): return {'INFO': ptn}
@@ -651,7 +670,7 @@ class ZarrDatasetService:
                         if 'define_baseline' in tmp_crs and vn in tmp_crs['define_baseline']: bl = bl.where(False, 0) + tmp_crs['define_baseline'][vn]
 
                         # get ptn
-                        ptns = xr.open_mfdataset( glob.glob(os.path.join(GLOBAL_PARAS[version]['PATH_PARA'], 'Patterns*%s*' % vn, '*.nc4')) )['pattern']
+                        ptns = xr.open_mfdataset( glob.glob(os.path.join(path_para, 'Patterns*%s*' % vn, '*.nc4')) )['pattern']
                         ptns.name = f'{vn}.{ptns.name}'
                         ptn = smart_sel(ptns, tmp_crs)
                         if isinstance(ptn, str): return {'INFO': ptn}
@@ -678,12 +697,12 @@ class ZarrDatasetService:
                         if 'define_baseline' in tmp_crs and vn in tmp_crs['define_baseline']: bl = bl.where(False, 0) + tmp_crs['define_baseline'][vn]
 
                         # get ptn
-                        ptns = xr.open_mfdataset( glob.glob(os.path.join(GLOBAL_PARAS[version]['PATH_PARA'], 'Patterns*%s*' % vn, '*.nc4')) )['pattern']
+                        ptns = xr.open_mfdataset( glob.glob(os.path.join(path_para, 'Patterns*%s*' % vn, '*.nc4')) )['pattern']
                         ptn = smart_sel(ptns, tmp_crs)
                         if isinstance(ptn, str): return {'INFO': ptn}
 
                         # get VLM
-                        VLMs = xr.open_dataarray( os.path.join(GLOBAL_PARAS[version]['PATH_PARA'], 'VLM_IDW(v2)_pth_r.nc4') ).sel(pth=50).drop(['pth'], errors='ignore') # only use pth=50
+                        VLMs = xr.open_dataarray( os.path.join(path_para, 'VLM_IDW(v2)_pth_r.nc4') ).sel(pth=50).drop(['pth'], errors='ignore') # only use pth=50
                         VLM = smart_sel(VLMs, tmp_crs)
                         if isinstance(VLM, str): return {'INFO': VLM}
 
@@ -726,22 +745,22 @@ class ZarrDatasetService:
                         if 'define_baseline' in tmp_crs and vn in tmp_crs['define_baseline']: bl_EWL = bl_EWL.where(False, 0) + tmp_crs['define_baseline'][vn]
         
                         # get Extreme_Wind_Speed change
-                        da = xr.open_dataarray( glob.glob(os.path.join(GLOBAL_PARAS[version]['PATH_GLOBAL_DATA'], '%s_%s*.nc4' % ('Global','Extreme_Wind_Speed')))[0] )
+                        da = xr.open_dataarray( glob.glob(os.path.join(path_global_data, '%s_%s*.nc4' % ('Global','Extreme_Wind_Speed')))[0] )
                         bl_EWS = smart_sel(da, tmp_crs)
                         if isinstance(bl_EWS, str): return {'INFO': bl_EWS}
 
                         if da.units.lower() == 'km/h': bl_EWS = bl_EWS / 3.6 # convert units km/h to m/s
 
-                        da = xr.open_mfdataset( glob.glob(os.path.join(GLOBAL_PARAS[version]['PATH_PARA'], 'Changes*%s*' % 'Extreme_Wind_Speed', '*.nc4')) )['change']
+                        da = xr.open_mfdataset( glob.glob(os.path.join(path_para, 'Changes*%s*' % 'Extreme_Wind_Speed', '*.nc4')) )['change']
                         chg = smart_sel(da, tmp_crs)
                         if isinstance(chg, str): return {'INFO': chg}
                         chg_EWS = (bl_EWS * chg/100).clip(0)
 
                         # calculate Mean_Sea_Level_Rise future
-                        ptns = xr.open_mfdataset( glob.glob(os.path.join(GLOBAL_PARAS[version]['PATH_PARA'], 'Patterns*%s*' % "Mean_Sea_Level_Rise", '*.nc4')) )['pattern']
+                        ptns = xr.open_mfdataset( glob.glob(os.path.join(path_para, 'Patterns*%s*' % "Mean_Sea_Level_Rise", '*.nc4')) )['pattern']
                         ptn = smart_sel(ptns, tmp_crs)
                         if isinstance(ptn, str): return {'INFO': ptn}
-                        VLMs = xr.open_dataarray( os.path.join(GLOBAL_PARAS[version]['PATH_PARA'], 'VLM_IDW(v2)_pth_r.nc4') ).sel(pth=50).drop(['pth'], errors='ignore') # only use pth=50
+                        VLMs = xr.open_dataarray( os.path.join(path_para, 'VLM_IDW(v2)_pth_r.nc4') ).sel(pth=50).drop(['pth'], errors='ignore') # only use pth=50
                         VLM = smart_sel(VLMs, tmp_crs)
                         if isinstance(VLM, str): return {'INFO': VLM}
 
@@ -776,7 +795,7 @@ class ZarrDatasetService:
                                 fu.loc[{'point':i}] = -9999
                             # else: # testing
                             #     fu.loc[{'point':i}] = ( fu.loc[{'point':i}] - # elevation
-                            #         get_value_from_NSEW_tile(tmp_crs['lat'][i], tmp_crs['lon'][i], path=os.path.join(GLOBAL_PARAS[version]['PATH_PARA'],'Global_AW3D30_DSM'), offset=0.001)
+                            #         get_value_from_NSEW_tile(tmp_crs['lat'][i], tmp_crs['lon'][i], path=os.path.join(path_para,'Global_AW3D30_DSM'), offset=0.001)
                             #         ).clip(0).mean(['lat','lon'])
                             #     print(f'INFO:     {vn}.Point.{i}.adjust.Elevation')
 
@@ -833,29 +852,33 @@ class ZarrDatasetService:
                             tmp.values = cluster_centers( tmp.values.flatten(), centers[vn] ).reshape(tmp.shape)
                     else:
                         # if vn in ["Monthly_Mean_Precipitation"]: # only for CI_API
-                        #     tmp = xr.open_dataarray(os.path.join(GLOBAL_PARAS[version]['PATH_PARA'], f"Global_Mean_Precipitation_CV_AR6_risk_score_{tmp_crs['nscore']}.nc4"))
+                        #     tmp = xr.open_dataarray(os.path.join(path_para, f"Global_Mean_Precipitation_CV_AR6_risk_score_{tmp_crs['nscore']}.nc4"))
                         #     tmp = smart_sel(tmp, tmp_crs)
                         #     if isinstance(tmp, str): return tmp
                         #     tmp = tmp.transpose(*sorted(tmp.dims))
                         #     tmp.name = vn
                         if vn in ["Monthly_Mean_Precipitation"]:
-                            # tmp = raster2xr(os.path.join(GLOBAL_PARAS[version]['PATH_PARA'], f"Global_Mean_Precipitation_CV_AR6.tif"), return_header = False)
-                            tmp = rio.open_rasterio(os.path.join(GLOBAL_PARAS[version]['PATH_PARA'], f"Global_Mean_Precipitation_CV_AR6.tif")).sel(band=1).drop_vars(['band','spatial_ref'], errors='ignore').rename({'y':'lat','x':'lon'})
+                            # tmp = raster2xr(os.path.join(path_para, f"Global_Mean_Precipitation_CV_AR6.tif"), return_header = False)
+                            if rio is None:
+                                return {'INFO': 'Raster processing requires rasterio (rio) to be installed on the server.'}
+                            tmp = rio.open_rasterio(os.path.join(path_para, f"Global_Mean_Precipitation_CV_AR6.tif")).sel(band=1).drop_vars(['band','spatial_ref'], errors='ignore').rename({'y':'lat','x':'lon'})
                             if '_FillValue' in tmp.attrs: tmp = tmp.where(np.float32(tmp) != np.float32(tmp._FillValue))
                             tmp = ( np.fabs(fu.sum('month')/bl.sum('month') - 1) * 100 / smart_sel(tmp, tmp_crs) * tmp_crs['nscore'] + 1 ).clip(1, tmp_crs['nscore']).astype(int)
                             if isinstance(tmp, str): return tmp
                             tmp = tmp.transpose(*sorted(tmp.dims))
                             tmp.name = vn
                         elif vn in ["Summer_Monthly_Mean_Precipitation", "Winter_Monthly_Mean_Precipitation"]:
-                            # tmp = raster2xr(os.path.join(GLOBAL_PARAS[version]['PATH_PARA'], f"Global_{vn}_CV_AR6.tif"), return_header = False)
-                            tmp = rio.open_rasterio(os.path.join(GLOBAL_PARAS[version]['PATH_PARA'], f"Global_{vn}_CV_AR6.tif")).sel(band=1).drop_vars(['band','spatial_ref'], errors='ignore').rename({'y':'lat','x':'lon'})
+                            # tmp = raster2xr(os.path.join(path_para, f"Global_{vn}_CV_AR6.tif"), return_header = False)
+                            if rio is None:
+                                return {'INFO': 'Raster processing requires rasterio (rio) to be installed on the server.'}
+                            tmp = rio.open_rasterio(os.path.join(path_para, f"Global_{vn}_CV_AR6.tif")).sel(band=1).drop_vars(['band','spatial_ref'], errors='ignore').rename({'y':'lat','x':'lon'})
                             if '_FillValue' in tmp.attrs: tmp = tmp.where(np.float32(tmp) != np.float32(tmp._FillValue))
                             tmp = ( np.fabs(fu/bl - 1) * 100 / smart_sel(tmp, tmp_crs) * tmp_crs['nscore'] + 1 ).clip(1, tmp_crs['nscore']).astype(int)
                             if isinstance(tmp, str): return tmp
                             tmp = tmp.transpose(*sorted(tmp.dims))
                             tmp.name = vn
                         elif "SPEI_Drought_Probability" in vn:
-                            tmp = xr.open_dataarray(os.path.join(GLOBAL_PARAS[version]['PATH_PARA'], f"Global_Aridity_Index_risk_score_{tmp_crs['nscore']}.nc4"))
+                            tmp = xr.open_dataarray(os.path.join(path_para, f"Global_Aridity_Index_risk_score_{tmp_crs['nscore']}.nc4"))
                             tmp = ( smart_sel(tmp, tmp_crs) * (1 + (fu-bl)/100) ).clip(1, tmp_crs['nscore'])                
                             if isinstance(tmp, str): return tmp
                             tmp = tmp.transpose(*sorted(tmp.dims))
