@@ -180,8 +180,20 @@ def get_climate_region_data_service() -> ZarrDatasetService:
 zarr_service: ZarrDatasetService = get_zarr_dataset_service()
 
 
+def _ensure_list(value):
+    if value is None:
+        return []
+    if isinstance(value, list):
+        return value
+    if isinstance(value, set):
+        return list(value)
+    if isinstance(value, tuple):
+        return list(value)
+    return [value]
+
+
 def _normalize_region_args(args: dict) -> dict:
-    args["year"] = sorted(args["year"])
+    args["year"] = sorted(_ensure_list(args["year"]))
     args["month"] = sorted(args["month"])
     args["cat"] = sorted(args["cat"])
     args["hrs"] = sorted(args["hrs"])
@@ -361,7 +373,7 @@ class Item(BaseModel):
     compress: Optional[str] =  'no' or 'yes'
     nscore: Optional[int] = 10 or 5
     kind: Optional[Set[str]] = Query(['data','change','score'])
-    year: Optional[Set[int]] = Query([2005,2030,2050,2070,2090])
+    year: Optional[int | Set[int]] = Query([2005,2030,2050,2070,2090])
     month: Optional[Set[int]] = Query([1,2,3,4,5,6,7,8,9,10,11,12])
     lat: Optional[List[float]] = []
     lon: Optional[List[float]] = []
