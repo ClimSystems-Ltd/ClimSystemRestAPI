@@ -1,4 +1,5 @@
 from fastapi import FastAPI
+import logging
 
 from climsystem_restapi.api.v1.router import api_router
 from climsystem_restapi.core.config import settings
@@ -29,8 +30,20 @@ def create_app() -> FastAPI:
 app = create_app()
 
 
+def _configure_logging() -> None:
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
+    logging.getLogger("uvicorn").setLevel(logging.INFO)
+    logging.getLogger("uvicorn.error").setLevel(logging.INFO)
+    logging.getLogger("uvicorn.access").setLevel(logging.INFO)
+
+
 def run() -> None:
     import uvicorn
+
+    _configure_logging()
 
     uvicorn.run(
         "climsystem_restapi.main:app",
@@ -38,4 +51,5 @@ def run() -> None:
         port=settings.port,
         reload=settings.reload,
         factory=False,
+        log_level="info",
     )
