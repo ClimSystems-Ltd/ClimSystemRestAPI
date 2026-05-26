@@ -239,6 +239,7 @@ def list_blobs(
     summary="Read region-style data request and optionally return a zipped Zarr summary",
 )
 async def data_read(request: RegionDataRequest) -> dict:
+    logger.info(f"data_read entry: raw_request={request.model_dump()}")
     args = _normalize_region_args(request.model_dump())
     region = args["region"]
     zarr_path = args.get("zarr_path") or []
