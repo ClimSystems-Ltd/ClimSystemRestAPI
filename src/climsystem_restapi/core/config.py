@@ -6,7 +6,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
     project_name: str = "ClimSystem Rest API"
-    project_version: str = "0.1.0"
+    project_version: str = Field(default="0.1.0", alias="PROJECT_VERSION")
     environment: str = Field(default="local")
     debug: bool = False
     host: str = "0.0.0.0"
