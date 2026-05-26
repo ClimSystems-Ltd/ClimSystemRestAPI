@@ -67,6 +67,42 @@ class GlobalParas:
             self.data = None
         return self.data
 
+
+class VersionedParasDict(dict):
+    def _looks_like_flat_config(self) -> bool:
+        return any(
+            key in self
+            for key in (
+                "PATH_PARA",
+                "PATH_REGION_DATA",
+                "PATH_GLOBAL_DATA",
+                "breaks",
+                "centers",
+                "AR6_curves",
+                "AR5_curves",
+            )
+        )
+
+    def __getitem__(self, key):
+        if dict.__contains__(self, key):
+            value = dict.__getitem__(self, key)
+            if isinstance(value, dict):
+                return value
+
+        if self._looks_like_flat_config():
+            return self
+
+        if "v3" in self:
+            value = dict.__getitem__(self, "v3")
+            if isinstance(value, dict):
+                return value
+
+        for value in self.values():
+            if isinstance(value, dict):
+                return value
+
+        return {}
+
 app = FastAPI()
 app.add_middleware(
     CORSMiddleware,
@@ -107,8 +143,8 @@ def _load_global_paras() -> dict:
     return data if isinstance(data, dict) else {}
 
 
-GLOBAL_PARAS = _load_global_paras()
-GLOBAL_PARAS_V3 = GLOBAL_PARAS.get(API_VERSION, {})
+GLOBAL_PARAS = VersionedParasDict(_load_global_paras())
+GLOBAL_PARAS_V3 = GLOBAL_PARAS[API_VERSION] if GLOBAL_PARAS else {}
 
 try:
     coastline_path = os.path.join(GLOBAL_PARAS_V3.get('PATH_PARA', ''), 'ne_10m_coastline.shp')

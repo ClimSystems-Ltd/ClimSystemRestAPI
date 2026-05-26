@@ -1,12 +1,12 @@
 from functools import lru_cache
 
-from pydantic import Field
+from pydantic import Field, AliasChoices
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
     project_name: str = "ClimSystem Rest API"
-    project_version: str = Field(default="0.1.0", alias="PROJECT_VERSION")
+    project_version: str = Field(default="0.1.0", validation_alias=AliasChoices("PROJECT_VERSION", "project_version"))
     environment: str = Field(default="local")
     debug: bool = False
     host: str = "0.0.0.0"
