@@ -4,6 +4,7 @@ from dataclasses import asdict
 import gc
 import glob
 import os
+import traceback
 from typing import Optional, List, Set
 from azure.core.exceptions import ResourceNotFoundError
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, status
@@ -264,15 +265,18 @@ async def data_read(request: RegionDataRequest) -> dict:
     if args["lat"] and args["lon"] and args["year"]:
         if len(args["lat"]) != len(args["lon"]):
             return JSONResponse(status_code=400, content={"INFO": 'Argument "lat" and "lon" must be same length.'})
-        results = await zarr_service.get_data_v3(
-            zarr_path,
-            API_VERSION,
-            args,
-            GLOBAL_PARAS=GLOBAL_PARAS,
-            COASTLINE=COASTLINE,
-            LANDLINE=LANDLINE,
-            smart_sel=smart_sel,
-        )
+        try:
+            results = await zarr_service.get_data_v3(
+                zarr_path,
+                API_VERSION,
+                args,
+                GLOBAL_PARAS=GLOBAL_PARAS,
+                COASTLINE=COASTLINE,
+                LANDLINE=LANDLINE,
+                smart_sel=smart_sel,
+            )
+        except Exception as e:
+            return JSONResponse(status_code=500, content={"INFO": str(e), "traceback": traceback.format_exc()})
     else:
         results = await zarr_service.get_info_v3(zarr_path, API_VERSION, args["cat"], GLOBAL_PARAS=GLOBAL_PARAS)
 
@@ -345,7 +349,10 @@ async def api_region_data_v3(region:Optional[str], args:Item):
             if fns:
                 if args['lat'] and args['lon'] and args['year']:
                     if len(args['lat'])!=len(args['lon']): return JSONResponse(status_code=400, content={'INFO': 'Argument "lat" and "lon" must be same length.'})
-                    results = await zarr_service.get_data_v3(fns, API_VERSION, args, GLOBAL_PARAS=GLOBAL_PARAS, COASTLINE=COASTLINE, LANDLINE=LANDLINE, smart_sel=smart_sel)
+                    try:
+                        results = await zarr_service.get_data_v3(fns, API_VERSION, args, GLOBAL_PARAS=GLOBAL_PARAS, COASTLINE=COASTLINE, LANDLINE=LANDLINE, smart_sel=smart_sel)
+                    except Exception as e:
+                        return JSONResponse(status_code=500, content={"INFO": str(e), "traceback": traceback.format_exc()})
                 else:
                     results = await zarr_service.get_info_v3(fns, API_VERSION, args['cat'], GLOBAL_PARAS=GLOBAL_PARAS)
 
