@@ -39,6 +39,9 @@ def get_distance_coast(latlng, COASTLINE=None, LANDLINE=None):
 
 def get_fns(lat, lng, variables, version, COUNTRIES_SHP=None, GLOBAL_PARAS=None):
     import os, glob, geopandas as gpd
+    if COUNTRIES_SHP is None:
+        return []
+
     within = COUNTRIES_SHP['geometry'].geometry.contains( gpd.points_from_xy([lng],[lat])[0] )
     country_continent = COUNTRIES_SHP.iloc[within[within].index][['COUNTRY','CONTINENT']].values.tolist()
     country_name, continent_name = [country_continent[0][0].translate(translationTable).replace(' ','').replace(',','').replace('.','').replace('+','').replace('-',''), country_continent[0][1].translate(translationTable).replace(' ','').replace(',','').replace('.','').replace('+','').replace('-','')] if country_continent else ['','']

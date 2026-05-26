@@ -73,6 +73,21 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
     allow_credentials=True,)
+
+def _load_countries_shp() -> object | None:
+    candidates = []
+    if len(sys.argv) > 1 and sys.argv[1] == 'COUNTRIES_SHP_adj':
+        candidates.append(Path(f'{API_VERSION}/API_Parameter/gadm1_countries_adj.dbf').format())
+    candidates.append(Path(f'{API_VERSION}/API_Parameter/countries.dbf').format())
+
+    for path in candidates:
+        try:
+            return gpd.read_file(path, encoding='utf-8')
+        except Exception:
+            continue
+
+    return None
+
 try:
     from fastapi_cprofile.profiler import CProfileMiddleware
 except ImportError:
@@ -81,12 +96,10 @@ except ImportError:
 try:
     if len(sys.argv) > 1 and sys.argv[1] == 'cProfile' and CProfileMiddleware is not None:
         app.add_middleware(CProfileMiddleware)
-    elif len(sys.argv) > 1 and sys.argv[1] == 'COUNTRIES_SHP_adj':
-        COUNTRIES_SHP = gpd.read_file(Path(f'{API_VERSION}/API_Parameter/gadm1_countries_adj.dbf').format(), encoding='utf-8') # for Bublin port
-    else:
-        COUNTRIES_SHP = gpd.read_file(Path(f'{API_VERSION}/API_Parameter/countries.dbf').format(), encoding='utf-8')
 except:
-    COUNTRIES_SHP = gpd.read_file(Path(f'{API_VERSION}/API_Parameter/countries.dbf').format(), encoding='utf-8')
+    pass
+
+COUNTRIES_SHP = _load_countries_shp()
 
 GLOBAL_PARAS = GlobalParas(path=Path(f"{API_VERSION}/API_Parameter/GLOBAL_PARAS.json").format()).read()
 COASTLINE = shape2coords(os.path.join(GLOBAL_PARAS[API_VERSION]['PATH_PARA'],'ne_10m_coastline.shp'))
