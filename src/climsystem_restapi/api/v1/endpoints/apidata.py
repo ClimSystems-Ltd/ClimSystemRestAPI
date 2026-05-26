@@ -65,7 +65,6 @@ class GlobalParas:
             self.data = None
         return self.data
 
-GLOBAL_PARAS = GlobalParas().read()
 app = FastAPI()
 app.add_middleware(
     CORSMiddleware,
@@ -101,10 +100,29 @@ except:
 
 COUNTRIES_SHP = _load_countries_shp()
 
-GLOBAL_PARAS = GlobalParas(path=Path(f"{API_VERSION}/API_Parameter/GLOBAL_PARAS.json").format()).read()
-COASTLINE = shape2coords(os.path.join(GLOBAL_PARAS[API_VERSION]['PATH_PARA'],'ne_10m_coastline.shp'))
-LANDLINE = np.load(os.path.join(GLOBAL_PARAS[API_VERSION]['PATH_PARA'],'global_landline_coords.npy'))
-API_KEYS, GOOGLE_MAPS_KEY, ACTIVE = GLOBAL_PARAS[API_VERSION]['API_KEYS'], GLOBAL_PARAS[API_VERSION]['GOOGLE_MAPS_KEY'], "exec(GLOBAL_PARAS[API_VERSION]['ACTIVE'])"
+def _load_global_paras() -> dict:
+    data = GlobalParas(path=Path(f"{API_VERSION}/API_Parameter/GLOBAL_PARAS.json").format()).read()
+    return data if isinstance(data, dict) else {}
+
+
+GLOBAL_PARAS = _load_global_paras()
+GLOBAL_PARAS_V3 = GLOBAL_PARAS.get(API_VERSION, {})
+
+try:
+    coastline_path = os.path.join(GLOBAL_PARAS_V3.get('PATH_PARA', ''), 'ne_10m_coastline.shp')
+    COASTLINE = shape2coords(coastline_path) if GLOBAL_PARAS_V3.get('PATH_PARA') and os.path.exists(coastline_path) else None
+except Exception:
+    COASTLINE = None
+
+try:
+    landline_path = os.path.join(GLOBAL_PARAS_V3.get('PATH_PARA', ''), 'global_landline_coords.npy')
+    LANDLINE = np.load(landline_path) if GLOBAL_PARAS_V3.get('PATH_PARA') and os.path.exists(landline_path) else None
+except Exception:
+    LANDLINE = None
+
+API_KEYS = GLOBAL_PARAS_V3.get('API_KEYS', [])
+GOOGLE_MAPS_KEY = GLOBAL_PARAS_V3.get('GOOGLE_MAPS_KEY', '')
+ACTIVE = GLOBAL_PARAS_V3.get('ACTIVE', '')
 
 
 
