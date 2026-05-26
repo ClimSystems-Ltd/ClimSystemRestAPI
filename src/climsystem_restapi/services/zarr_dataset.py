@@ -151,6 +151,8 @@ class ZarrDatasetService:
 
     async def get_info_v3(self, fns, version, cat, GLOBAL_PARAS=None):
             vns, units, results, resolution, source, coverage = [], {}, {}, {}, {}, {}
+            version_paras = GLOBAL_PARAS.get(version, {}) if GLOBAL_PARAS else {}
+            path_para = version_paras.get('PATH_PARA')
             for fn in fns:
                 dataset_context = nullcontext(self.read_dataset(fn)) if fn.endswith(".zarr.zip") else xr.open_dataset(fn)
                 with dataset_context as ds:
@@ -169,10 +171,12 @@ class ZarrDatasetService:
                                 results[k] = np.union1d( results[k], ds.coords[k].values.tolist() ).tolist() # Find the union of two arrays.
                                 #results[k] = np.intersect1d( results[k], ds.coords[k].values.tolist() ).tolist() # Find the intersection of two arrays.
 
-                        ptn_fn = (
-                                glob.glob(os.path.join(GLOBAL_PARAS[version]['PATH_PARA'], 'Patterns*%s*' % vn, '*.nc4')) +
-                                glob.glob(os.path.join(GLOBAL_PARAS[version]['PATH_PARA'], 'Change*%s*'   % vn, '*.nc4'))
-                                )
+                        ptn_fn = []
+                        if path_para:
+                            ptn_fn = (
+                                    glob.glob(os.path.join(path_para, 'Patterns*%s*' % vn, '*.nc4')) +
+                                    glob.glob(os.path.join(path_para, 'Change*%s*'   % vn, '*.nc4'))
+                                    )
                         if ptn_fn:
                             with xr.open_mfdataset(ptn_fn, combine='by_coords') as ds:
                                 for k in ds.coords:
