@@ -239,7 +239,7 @@ def list_blobs(
     summary="Read region-style data request and optionally return a zipped Zarr summary",
 )
 async def data_read(request: RegionDataRequest) -> dict:
-    logger.info(f"data_read entry: raw_request={request.model_dump()}")
+    logger.warning(f"data_read entry: raw_request={request.model_dump()}")
     args = _normalize_region_args(request.model_dump())
     region = args["region"]
     zarr_path = args.get("zarr_path") or []
@@ -270,7 +270,7 @@ async def data_read(request: RegionDataRequest) -> dict:
         if len(args["lat"]) != len(args["lon"]):
             return JSONResponse(status_code=400, content={"INFO": 'Argument "lat" and "lon" must be same length.'})
         try:
-            logger.info(f"get_data_v3 request: zarr_path={zarr_path} lat={args['lat']} lon={args['lon']} year={args['year']} kind={args['kind']}")
+            logger.warning(f"get_data_v3 request: zarr_path={zarr_path} lat={args['lat']} lon={args['lon']} year={args['year']} kind={args['kind']}")
             results = await zarr_service.get_data_v3(
                 zarr_path,
                 API_VERSION,
@@ -355,7 +355,7 @@ async def api_region_data_v3(region:Optional[str], args:Item):
                 if args['lat'] and args['lon'] and args['year']:
                     if len(args['lat'])!=len(args['lon']): return JSONResponse(status_code=400, content={'INFO': 'Argument "lat" and "lon" must be same length.'})
                     try:
-                        logger.info(f"get_data_v3 request (region): fns={fns} lat={args['lat']} lon={args['lon']} year={args['year']} kind={args['kind']}")
+                        logger.warning(f"get_data_v3 request (region): fns={fns} lat={args['lat']} lon={args['lon']} year={args['year']} kind={args['kind']}")
                         results = await zarr_service.get_data_v3(fns, API_VERSION, args, GLOBAL_PARAS=GLOBAL_PARAS, COASTLINE=COASTLINE, LANDLINE=LANDLINE, smart_sel=smart_sel)
                     except Exception as e:
                         return JSONResponse(status_code=500, content={"INFO": str(e), "traceback": traceback.format_exc()})
