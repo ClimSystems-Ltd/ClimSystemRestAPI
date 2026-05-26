@@ -155,7 +155,7 @@ class ZarrDatasetService:
 
     async def get_info_v3(self, fns, version, cat, GLOBAL_PARAS=None):
             vns, units, results, resolution, source, coverage = [], {}, {}, {}, {}, {}
-            version_paras = GLOBAL_PARAS.get(version, {}) if GLOBAL_PARAS else {}
+            version_paras = GLOBAL_PARAS[version] if GLOBAL_PARAS else {}
             path_para = version_paras.get('PATH_PARA')
             for fn in fns:
                 dataset_context = nullcontext(self.read_dataset(fn)) if fn.endswith(".zarr.zip") else xr.open_dataset(fn)
@@ -223,7 +223,7 @@ class ZarrDatasetService:
         smart_sel=None,
     ):
         # Safely retrieve breaks/centers and path settings from GLOBAL_PARAS; avoid KeyError when config missing
-        version_paras = GLOBAL_PARAS.get(version, {}) if GLOBAL_PARAS else {}
+        version_paras = GLOBAL_PARAS[version] if GLOBAL_PARAS else {}
         breaks_map = version_paras.get('breaks') or {}
         centers_map = version_paras.get('centers') or {}
         try:

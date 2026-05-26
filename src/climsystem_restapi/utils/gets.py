@@ -53,7 +53,7 @@ def get_fns(lat, lng, variables, version, COUNTRIES_SHP=None, GLOBAL_PARAS=None)
     fns = []
     for var_name in variables:
         # safe access to configured paths
-        version_paras = GLOBAL_PARAS.get(version, {}) if GLOBAL_PARAS else {}
+        version_paras = GLOBAL_PARAS[version] if GLOBAL_PARAS else {}
         path_region = version_paras.get('PATH_REGION_DATA', '')
         path_global = version_paras.get('PATH_GLOBAL_DATA', '')
         if version in ['v1']: # get source data full-path by "country->continent->CHIRPS2->global" level
