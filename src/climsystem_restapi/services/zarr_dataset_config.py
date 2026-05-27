@@ -1,0 +1,250 @@
+from __future__ import annotations
+
+PROCESSOR_CLASS_MAP = {
+    "Mean_Sea_Level_Rise": "SeaLevelRiseProcessor",
+    "Extreme_Water_Level": "ExtremeWaterLevelProcessor",
+}
+
+VARIABLE_PIPELINE_CONFIG = {
+    "Monthly_Mean_Snowfall": {
+        "required_keys": ["pth", "month", "ssp"],
+        "expand_pth": True,
+        "steps": [
+            {"type": "baseline", "output": "baseline"},
+            {"type": "anomaly", "output": "delta"},
+            {"type": "future", "mode": "add", "clip": [0, None], "baseline": "baseline", "delta": "delta", "output": "future"},
+        ],
+    },
+    "Monthly_Mean_Runoff": {
+        "required_keys": ["pth", "month", "ssp"],
+        "expand_pth": True,
+        "steps": [
+            {"type": "baseline", "output": "baseline"},
+            {"type": "change", "output": "delta"},
+            {"type": "future", "mode": "multiply", "clip": [0, None], "baseline": "baseline", "delta": "delta", "output": "future"},
+        ],
+    },
+    "Monthly_Mean_Precipitation": {
+        "required_keys": ["pth", "month", "ssp"],
+        "expand_pth": True,
+        "steps": [
+            {"type": "baseline", "output": "baseline"},
+            {"type": "pattern", "curve": "GMT", "output": "delta"},
+            {"type": "future", "mode": "multiply", "clip": [0, None], "baseline": "baseline", "delta": "delta", "output": "future"},
+        ],
+    },
+    "Monthly_Relative_Humidity": {
+        "required_keys": ["pth", "month", "ssp"],
+        "expand_pth": True,
+        "steps": [
+            {"type": "baseline", "output": "baseline"},
+            {"type": "pattern", "curve": "GMT", "output": "delta"},
+            {"type": "future", "mode": "multiply", "clip": [0, None], "baseline": "baseline", "delta": "delta", "output": "future"},
+        ],
+    },
+    "Monthly_Solar_Radiation": {
+        "required_keys": ["pth", "month", "ssp"],
+        "expand_pth": True,
+        "steps": [
+            {"type": "baseline", "output": "baseline"},
+            {"type": "pattern", "curve": "GMT", "output": "delta"},
+            {"type": "future", "mode": "multiply", "clip": [0, None], "baseline": "baseline", "delta": "delta", "output": "future"},
+        ],
+    },
+    "Monthly_Wind_Speed": {
+        "required_keys": ["pth", "month", "ssp"],
+        "expand_pth": True,
+        "steps": [
+            {"type": "baseline", "output": "baseline"},
+            {"type": "pattern", "curve": "GMT", "output": "delta"},
+            {"type": "future", "mode": "multiply", "clip": [0, None], "baseline": "baseline", "delta": "delta", "output": "future"},
+        ],
+    },
+    "Monthly_Snow_Depth": {
+        "required_keys": ["pth", "month", "ssp"],
+        "expand_pth": True,
+        "steps": [
+            {"type": "baseline", "output": "baseline"},
+            {"type": "pattern", "curve": "GMT", "output": "delta"},
+            {"type": "future", "mode": "multiply", "clip": [0, None], "baseline": "baseline", "delta": "delta", "output": "future"},
+        ],
+    },
+    "Monthly_Mean_Temperature": {
+        "required_keys": ["pth", "month", "ssp"],
+        "expand_pth": True,
+        "steps": [
+            {"type": "baseline", "output": "baseline"},
+            {"type": "pattern", "curve": "GMT", "output": "delta"},
+            {"type": "future", "mode": "add", "clip": None, "baseline": "baseline", "delta": "delta", "output": "future"},
+        ],
+    },
+    "Monthly_Maximum_Temperature": {
+        "required_keys": ["pth", "month", "ssp"],
+        "expand_pth": True,
+        "steps": [
+            {"type": "baseline", "output": "baseline"},
+            {"type": "pattern", "curve": "GMT", "output": "delta"},
+            {"type": "future", "mode": "add", "clip": None, "baseline": "baseline", "delta": "delta", "output": "future"},
+        ],
+    },
+    "Monthly_Minimum_Temperature": {
+        "required_keys": ["pth", "month", "ssp"],
+        "expand_pth": True,
+        "steps": [
+            {"type": "baseline", "output": "baseline"},
+            {"type": "pattern", "curve": "GMT", "output": "delta"},
+            {"type": "future", "mode": "add", "clip": None, "baseline": "baseline", "delta": "delta", "output": "future"},
+        ],
+    },
+    "Monthly_Soil_Moisture": {
+        "required_keys": ["pth", "month", "ssp"],
+        "expand_pth": True,
+        "steps": [
+            {"type": "baseline", "output": "baseline"},
+            {"type": "pattern", "curve": "GMT", "output": "delta"},
+            {"type": "future", "mode": "multiply", "clip": [0, None], "baseline": "baseline", "delta": "delta", "output": "future"},
+        ],
+    },
+    "Monthly_Soil_Temperature": {
+        "required_keys": ["pth", "month", "ssp"],
+        "expand_pth": True,
+        "steps": [
+            {"type": "baseline", "output": "baseline"},
+            {"type": "pattern", "curve": "GMT", "output": "delta"},
+            {"type": "future", "mode": "add", "clip": None, "baseline": "baseline", "delta": "delta", "output": "future"},
+        ],
+    },
+    "Monthly_Sea_Surface_Temperature": {
+        "required_keys": ["pth", "month", "ssp"],
+        "expand_pth": True,
+        "steps": [
+            {"type": "baseline", "output": "baseline"},
+            {"type": "pattern", "curve": "SST", "output": "delta"},
+            {"type": "future", "mode": "add", "clip": None, "baseline": "baseline", "delta": "delta", "output": "future"},
+        ],
+    },
+    "Monthly_Sea_Water_Temperature": {
+        "required_keys": ["pth", "month", "ssp"],
+        "expand_pth": True,
+        "steps": [
+            {"type": "baseline", "output": "baseline"},
+            {"type": "pattern", "curve": "SWT", "output": "delta"},
+            {"type": "future", "mode": "add", "clip": None, "baseline": "baseline", "delta": "delta", "output": "future"},
+        ],
+    },
+    "Monthly_Sea_Water_Salinity": {
+        "required_keys": ["pth", "month", "ssp"],
+        "expand_pth": True,
+        "steps": [
+            {"type": "baseline", "output": "baseline"},
+            {"type": "pattern", "curve": "SWS", "output": "delta"},
+            {"type": "future", "mode": "add", "clip": [0, None], "baseline": "baseline", "delta": "delta", "output": "future"},
+        ],
+    },
+    "Monthly_Sea_Water_pH": {
+        "required_keys": ["pth", "month", "ssp"],
+        "expand_pth": True,
+        "steps": [
+            {"type": "baseline", "output": "baseline"},
+            {"type": "pattern", "curve": "SWP", "output": "delta"},
+            {"type": "future", "mode": "add", "clip": [0, 14], "baseline": "baseline", "delta": "delta", "output": "future"},
+        ],
+    },
+    "Monthly_Marine_Net_Primary_Production": {
+        "required_keys": ["pth", "month", "ssp"],
+        "expand_pth": True,
+        "steps": [
+            {"type": "baseline", "output": "baseline"},
+            {"type": "pattern", "curve": "NPP", "output": "delta"},
+            {"type": "future", "mode": "add", "clip": [0, None], "baseline": "baseline", "delta": "delta", "output": "future"},
+        ],
+    },
+    "Wind_Power_Density": {
+        "required_keys": ["pth", "ari", "ssp"],
+        "expand_pth": True,
+        "apply_define_baseline": True,
+        "steps": [
+            {"type": "baseline", "output": "baseline"},
+            {"type": "change", "output": "delta"},
+            {"type": "future", "mode": "multiply", "clip": [0, None], "baseline": "baseline", "delta": "delta", "output": "future"},
+        ],
+    },
+    "Extreme_Wind_Speed": {
+        "required_keys": ["pth", "ari", "ssp"],
+        "expand_pth": True,
+        "apply_define_baseline": True,
+        "steps": [
+            {"type": "baseline", "output": "baseline"},
+            {"type": "change", "output": "delta"},
+            {"type": "future", "mode": "multiply", "clip": [0, None], "baseline": "baseline", "delta": "delta", "output": "future"},
+        ],
+    },
+    "Land_Extreme_Wind_Speed": {
+        "required_keys": ["pth", "ari", "ssp"],
+        "expand_pth": True,
+        "apply_define_baseline": True,
+        "steps": [
+            {"type": "baseline", "output": "baseline"},
+            {"type": "change", "output": "delta"},
+            {"type": "future", "mode": "multiply", "clip": [0, None], "baseline": "baseline", "delta": "delta", "output": "future"},
+        ],
+    },
+    "Marine_Extreme_Wind_Speed": {
+        "required_keys": ["pth", "ari", "ssp"],
+        "expand_pth": True,
+        "apply_define_baseline": True,
+        "steps": [
+            {"type": "baseline", "output": "baseline"},
+            {"type": "change", "output": "delta"},
+            {"type": "future", "mode": "multiply", "clip": [0, None], "baseline": "baseline", "delta": "delta", "output": "future"},
+        ],
+    },
+    "Extreme_Maximum_Temperature": {
+        "required_keys": ["ari"],
+        "expand_pth": False,
+        "apply_define_baseline": True,
+        "steps": [
+            {"type": "baseline", "output": "baseline"},
+            {"type": "pattern", "curve": "GMT", "output": "delta"},
+            {"type": "future", "mode": "add", "clip": None, "baseline": "baseline", "delta": "delta", "output": "future"},
+        ],
+    },
+    "Riverine_Flood_Depth": {
+        "required_keys": ["ari"],
+        "expand_pth": False,
+        "apply_define_baseline": True,
+        "steps": [
+            {"type": "baseline", "output": "baseline"},
+            {"type": "pattern", "curve": "GMT", "output": "delta"},
+            {"type": "future", "mode": "add", "clip": None, "baseline": "baseline", "delta": "delta", "output": "future"},
+        ],
+    },
+    "Extreme_Precipitation": {
+        "required_keys": ["ari"],
+        "expand_pth": False,
+        "apply_define_baseline": True,
+        "steps": [
+            {"type": "baseline", "output": "baseline"},
+            {"type": "pattern", "curve": "GMT", "output": "delta"},
+            {"type": "future", "mode": "add", "clip": None, "baseline": "baseline", "delta": "delta", "output": "future"},
+        ],
+    },
+    "Probable_Maximum_Precipitation": {
+        "required_keys": ["ari"],
+        "expand_pth": False,
+        "apply_define_baseline": True,
+        "steps": [
+            {"type": "baseline", "output": "baseline"},
+            {"type": "pattern", "curve": "GMT", "output": "delta"},
+            {"type": "future", "mode": "add", "clip": None, "baseline": "baseline", "delta": "delta", "output": "future"},
+        ],
+    },
+    "Mean_Sea_Level_Rise": {
+        "required_keys": ["pth", "ssp"],
+        "steps": [{"type": "special", "processor": "Mean_Sea_Level_Rise"}],
+    },
+    "Extreme_Water_Level": {
+        "required_keys": ["pth", "ari", "ssp"],
+        "steps": [{"type": "special", "processor": "Extreme_Water_Level"}],
+    },
+}

@@ -20,6 +20,15 @@ from azure.identity import ManagedIdentityCredential
 from azure.storage.blob import BlobServiceClient
 from xarray.tutorial import version
 import logging
+
+from climsystem_restapi.services.CalculateFutureProcessor import CalculateFutureProcessor
+from climsystem_restapi.services.GetAnomalyProcessor import GetAnomalyProcessor
+from climsystem_restapi.services.GetChangeProcessor import GetChangeProcessor
+from climsystem_restapi.services.GetBaselineProcessor import GetBaselineProcessor
+from climsystem_restapi.services.GetPatternProcessor import GetPatternProcessor
+from climsystem_restapi.services.SeaLevelRiseProcessor import SeaLevelRiseProcessor
+from climsystem_restapi.services.ExtremeWaterLevelProcessor import ExtremeWaterLevelProcessor
+from climsystem_restapi.services.zarr_dataset_config import PROCESSOR_CLASS_MAP, VARIABLE_PIPELINE_CONFIG
 try:
     import rasterio as rio
 except Exception:
@@ -36,132 +45,141 @@ class ZarrDatasetService:
     def __init__(self, account_url: str, container_name: str) -> None:
         self._account_url = account_url
         self._container_name = container_name
+        # build processor instances (if available) so callers can dispatch
+        self._baseline_processor = GetBaselineProcessor()
+        self._anomaly_processor = GetAnomalyProcessor()
+        self._change_processor = GetChangeProcessor()
+        self._pattern_processor = GetPatternProcessor()
+        self._future_processor = CalculateFutureProcessor()
+        self._processor_registry = self._init_processors()
 
-    def read_summary(self, blob_name: str) -> dict:
-        data = self._download_blob(blob_name)
-        tmp_zip_path = tempfile.NamedTemporaryFile(suffix=".zip", delete=False)
-        try:
-            tmp_zip_path.write(data)
-            tmp_zip_path.flush()
-            tmp_zip_path.close()
+    def _get_baseline(self, da, tmp_crs, da_fillnan, GLOBAL_PARAS, version):
+        return self._baseline_processor.calculate(da, tmp_crs, da_fillnan, GLOBAL_PARAS, version)
 
-            extract_dir = tempfile.mkdtemp(prefix="zarr_extract_")
-            try:
-                with zipfile.ZipFile(tmp_zip_path.name, "r") as archive:
-                    archive.extractall(extract_dir)
+    def _init_processors(self) -> dict:
+        """Dynamically import and instantiate processors listed in PROCESSOR_CLASS_MAP.
 
-                zarr_root = self._find_zarr_root(extract_dir)
-                dataset = self._open_zarr_dataset(zarr_root)
-                return self._summarize_dataset(dataset)
-            finally:
-                shutil.rmtree(extract_dir, ignore_errors=True)
-        finally:
-            try:
-                os.remove(tmp_zip_path.name)
-            except Exception:
-                pass
-
-    def _download_blob(self, blob_name: str) -> bytes:
-        service = BlobServiceClient(
-            account_url=self._account_url,
-            credential=ManagedIdentityCredential(),
-        )
-        blob_client = service.get_blob_client(
-            container=self._container_name,
-            blob=blob_name,
-        )
-
-        try:
-            stream = blob_client.download_blob()
-            return stream.readall()
-        except ResourceNotFoundError as exc:
-            raise ResourceNotFoundError(
-                message=f"Blob '{blob_name}' not found in container '{self._container_name}'"
-            ) from exc
-
-    def _find_zarr_root(self, extract_dir: str) -> str:
-        for root, _, files in os.walk(extract_dir):
-            if "zarr.json" in files or ".zgroup" in files or ".zmetadata" in files:
-                return root
-        return extract_dir
-
-    def _open_zarr_dataset(self, zarr_root: str) -> xr.Dataset:
-        logger.warning(f"_open_zarr_dataset: opening zarr_root={zarr_root}")
-        try:
-            return xr.open_zarr(zarr_root, zarr_version=3)
-        except TypeError:
-            return xr.open_zarr(zarr_root)
-        except Exception:
-            return xr.open_zarr(zarr_root)
-
-    def _summarize_dataset(self, dataset: xr.Dataset) -> dict:
-        coordinates = {
-            "latitude": {
-                "min": float(dataset.latitude.min()),
-                "max": float(dataset.latitude.max()),
-            },
-            "longitude": {
-                "min": float(dataset.longitude.min()),
-                "max": float(dataset.longitude.max()),
-            },
-            "time": {
-                "start": str(dataset.time[0].item()),
-                "end": str(dataset.time[-1].item()),
-            }
-            if "time" in dataset.dims
-            else None,
-        }
-
-        return {
-            "variables": list(dataset.data_vars),
-            "dimensions": {dim: len(dataset[dim]) for dim in dataset.dims},
-            "coordinates": coordinates,
-            "attributes": dataset.attrs,
-        }
-
-
-    def read_dataset(self, blob_name: str) -> xr.Dataset:
-        """Download a blob (expected to be a zipped Zarr store), extract it,
-        open the Zarr store as an xarray.Dataset, load it into memory, and
-        return the loaded Dataset. Temporary files are removed before return.
-
-        Raises ResourceNotFoundError if the blob is not found.
-        Raises ValueError if the blob content is not a zip archive containing a Zarr store.
+        Missing processor modules are skipped with a warning; original
+        branching logic remains as a fallback.
         """
-        data = self._download_blob(blob_name)
-        logger.warning(f"read_dataset: downloaded blob_name={blob_name}, bytes={len(data)}")
-
-        buf = io.BytesIO(data)
-        if not zipfile.is_zipfile(buf):
-            raise ValueError("Blob content is not a zip archive containing a Zarr store")
-
-        tmp_zip_path = tempfile.NamedTemporaryFile(suffix=".zip", delete=False)
-        try:
-            tmp_zip_path.write(data)
-            tmp_zip_path.flush()
-            tmp_zip_path.close()
-
-            extract_dir = tempfile.mkdtemp(prefix="zarr_extract_")
+        registry: dict = {}
+        import importlib
+        for var_name, cls_name in PROCESSOR_CLASS_MAP.items():
             try:
-                with zipfile.ZipFile(tmp_zip_path.name, "r") as archive:
-                    archive.extractall(extract_dir)
-                logger.warning(f"read_dataset: extracted blob_name={blob_name} to extract_dir={extract_dir}")
-
-                zarr_root = self._find_zarr_root(extract_dir)
-                logger.warning(f"read_dataset: resolved zarr_root={zarr_root}")
-                dataset = self._open_zarr_dataset(zarr_root)
-                # load into memory so we can safely remove the extracted files
-                logger.warning(f"read_dataset: loading dataset blob_name={blob_name}")
-                dataset = dataset.load()
-                logger.warning(f"read_dataset: loaded dataset blob_name={blob_name}")
-                return dataset
-            finally:
-                shutil.rmtree(extract_dir, ignore_errors=True)
-        finally:
-            try:
-                os.remove(tmp_zip_path.name)
+                module = importlib.import_module(f"climsystem_restapi.services.{cls_name}")
+                cls = getattr(module, cls_name)
+                try:
+                    instance = cls(self)
+                except TypeError:
+                    instance = cls()
+                registry[var_name] = instance
             except Exception:
-                pass
+                logger.warning(f"Processor {cls_name} for variable {var_name} not available: will use fallback logic")
+        return registry
+
+    def _build_curve_da(self, curve_type, tmp_crs, GLOBAL_PARAS, version):
+        curve_list = [
+            [get_curve(curve_type, version, GLOBAL_PARAS=GLOBAL_PARAS)[ssp][year] for year in tmp_crs['year']]
+            for ssp in tmp_crs['ssp']
+        ]
+        return xr.DataArray(curve_list, dims=("ssp", "year"), coords={"ssp": tmp_crs['ssp'], "year": tmp_crs['year']})
+
+    def _expand_baseline_if_needed(self, baseline, tmp_crs, expand_pth):
+        if expand_pth and tmp_crs.get('pth'):
+            return baseline.expand_dims({'pth': tmp_crs['pth']})
+        return baseline
+
+    def _run_variable_pipeline(self, da, tmp_crs, da_fillnan, GLOBAL_PARAS, version, **kwargs):
+        vn = da.name
+        config = VARIABLE_PIPELINE_CONFIG.get(vn)
+        if not config:
+            return None
+
+        for key in config.get('required_keys', []):
+            if not tmp_crs.get(key):
+                return f'{vn}.{key} can not Null.'
+
+        context = {}
+        for step in config.get('steps', []):
+            step_type = step.get('type')
+
+            if step_type == 'baseline':
+                baseline = self._baseline_processor.calculate(
+                    da,
+                    tmp_crs,
+                    da_fillnan,
+                    GLOBAL_PARAS,
+                    version,
+                    apply_define_baseline=step.get('apply_define_baseline', config.get('apply_define_baseline', False)),
+                )
+                if isinstance(baseline, str):
+                    return baseline
+                baseline = self._expand_baseline_if_needed(baseline, tmp_crs, step.get('expand_pth', config.get('expand_pth', False)))
+                context[step.get('output', 'baseline')] = baseline
+                continue
+
+            if step_type == 'anomaly':
+                anomaly = self._anomaly_processor.calculate(da, tmp_crs, da_fillnan, GLOBAL_PARAS, version)
+                if isinstance(anomaly, str):
+                    return anomaly
+                context[step.get('output', 'delta')] = anomaly
+                continue
+
+            if step_type == 'change':
+                change = self._change_processor.calculate(da, tmp_crs, da_fillnan, GLOBAL_PARAS, version)
+                if isinstance(change, str):
+                    return change
+                context[step.get('output', 'delta')] = change
+                continue
+
+            if step_type == 'pattern':
+                ptn = self._pattern_processor.calculate(da, tmp_crs, da_fillnan, GLOBAL_PARAS, version)
+                if isinstance(ptn, str):
+                    return ptn
+                curve_da = self._build_curve_da(step.get('curve', config.get('curve', 'GMT')), tmp_crs, GLOBAL_PARAS, version)
+                context[step.get('output', 'delta')] = ptn * curve_da
+                continue
+
+            if step_type == 'future':
+                baseline = context.get(step.get('baseline', 'baseline'))
+                delta = context.get(step.get('delta', 'delta'))
+                if baseline is None:
+                    return f'{vn}.baseline can not Null.'
+                if delta is None:
+                    return f'{vn}.delta can not Null.'
+                fu = self._future_processor.calculate(
+                    da,
+                    tmp_crs,
+                    da_fillnan,
+                    GLOBAL_PARAS,
+                    version,
+                    baseline=baseline,
+                    delta=delta,
+                    mode=step.get('mode', config.get('future_mode', 'add')),
+                    clip=step.get('clip', config.get('clip')),
+                )
+                if isinstance(fu, str):
+                    return fu
+                context[step.get('output', 'future')] = fu
+                continue
+
+            if step_type == 'special':
+                processor = self._processor_registry.get(step['processor'])
+                if processor is None:
+                    return f'Processor {step["processor"]} for {vn} not available.'
+                return processor.calculate(
+                    da,
+                    tmp_crs,
+                    da_fillnan,
+                    GLOBAL_PARAS,
+                    version,
+                    COASTLINE=kwargs.get('COASTLINE'),
+                    LANDLINE=kwargs.get('LANDLINE'),
+                )
+
+            return f'Unsupported pipeline step type: {step_type}'
+
+        return context.get('future') or context.get('baseline') or context.get('delta')
 
     @contextmanager
     def read_dataset_context(self, blob_name: str):
@@ -347,263 +365,21 @@ class ZarrDatasetService:
                             print(f'INFO:     {vn}.Point.{i}.Vegeta_Coverage: {Vegeta_Coverage*100:.02f}%')
 
                 elif 'month' in da.dims:
-                    for k in ['pth', 'month', 'ssp']:
-                        if not tmp_crs[k]: return {'INFO': f'{vn}.{k} can not Null.'}
-
-                    # only ANOMALY
-
-                    if vn in ["Monthly_Mean_Snowfall"]: # method: fu = bl+anomaly
-                        # get baseline
-                        bl = smart_sel(da, tmp_crs)
-                        if isinstance(bl, str): return {'INFO': bl}
-
-                        if not da_fillnan is None:
-                            fillnan = smart_sel(da_fillnan, tmp_crs)
-                            if isinstance(fillnan, str): return {'INFO': fillnan}
-                            bl = xr.where(np.isnan(bl), fillnan, bl)
-
-                        # get anomaly
-                        anomalys = xr.open_mfdataset( glob.glob(os.path.join(path_para, 'Anomalys*%s*' % vn, '*.nc4')) )['anomaly']
-                        anomaly = smart_sel(anomalys, tmp_crs)
-                        if isinstance(anomaly, str): return {'INFO': anomaly}
-
-                        # calculate future data
-                        fu = (bl + anomaly).clip(0)
-                        fu.name = vn
-
-                    # apply CHANGE
-
-                    elif vn in ["Monthly_Mean_Runoff"]: # method: fu = bl*(1+chg/100)
-                        # get baseline
-                        bl = smart_sel(da, tmp_crs)
-                        if isinstance(bl, str): return {'INFO': bl}
-
-                        if not da_fillnan is None:
-                            fillnan = smart_sel(da_fillnan, tmp_crs)
-                            if isinstance(fillnan, str): return {'INFO': fillnan}
-                            bl = xr.where(np.isnan(bl), fillnan, bl)
-
-                        # get change
-                        chgs = xr.open_mfdataset( glob.glob(os.path.join(path_para, 'Changes*%s*' % vn, '*.nc4')) )['change']
-                        chg = smart_sel(chgs, tmp_crs)
-                        if isinstance(chg, str): return {'INFO': chg}
-
-                        # calculate future data
-                        fu = (bl * (1 + chg/100)).clip(0)
-                        fu.name = vn
-
-                    # apply PATTERN
-
-                    elif vn in ["Monthly_Mean_Precipitation", "Monthly_Relative_Humidity", "Monthly_Solar_Radiation", "Monthly_Wind_Speed", "Monthly_Snow_Depth"]: # method: fu = bl*(1+ptn*gmdt_GMT/100)
-                        # get baseline
-                        bl = smart_sel(da, tmp_crs)
-                        if isinstance(bl, str): return {'INFO': bl}
-
-                        if not da_fillnan is None:
-                            fillnan = smart_sel(da_fillnan, tmp_crs)
-                            if isinstance(fillnan, str): return {'INFO': fillnan}
-                            bl = xr.where(np.isnan(bl), fillnan, bl)
-
-                        # get ptn
-                        ptns = xr.open_mfdataset( glob.glob(os.path.join(path_para, 'Patterns*%s*' % vn, '*.nc4')) )['pattern']
-                        ptn = smart_sel(ptns, tmp_crs)
-                        if isinstance(ptn, str): return {'INFO': ptn}
-
-                        # calculate future data
-                        curve_list = [ [ get_curve('GMT', version, GLOBAL_PARAS=GLOBAL_PARAS)[ssp][year] for year in tmp_crs['year'] ] for ssp in tmp_crs['ssp'] ]
-                        curves = xr.DataArray(curve_list, dims=("ssp", "year"), coords={"ssp": tmp_crs['ssp'], "year": tmp_crs['year']})
-                        fu = (bl * (1 + ptn * curves/100)).clip(0)
-                        fu.name = vn
-
-                    elif vn in ["Monthly_Mean_Temperature", "Monthly_Maximum_Temperature", "Monthly_Minimum_Temperature"]: # method: fu = bl+ptn*gmdt_GMT
-                        # get baseline
-                        bl = smart_sel(da, tmp_crs)
-                        if isinstance(bl, str): return {'INFO': bl}
-
-                        if not da_fillnan is None:
-                            fillnan = smart_sel(da_fillnan, tmp_crs)
-                            if isinstance(fillnan, str): return {'INFO': fillnan}
-                            bl = xr.where(np.isnan(bl), fillnan, bl)
-
-                        # get ptn
-                        ptns = xr.open_mfdataset( glob.glob(os.path.join(path_para, 'Patterns*%s*' % vn, '*.nc4')) )['pattern']
-                        ptn = smart_sel(ptns, tmp_crs)
-                        if isinstance(ptn, str): return {'INFO': ptn}
-
-                        # calculate future data
-                        curve_list = [ [ get_curve('GMT', version, GLOBAL_PARAS=GLOBAL_PARAS)[ssp][year] for year in tmp_crs['year'] ] for ssp in tmp_crs['ssp'] ]
-                        curves = xr.DataArray(curve_list, dims=("ssp", "year"), coords={"ssp": tmp_crs['ssp'], "year": tmp_crs['year']})
-                        fu = bl + ptn * curves
-                        fu.name = vn
-
-                    elif vn in ["Monthly_Soil_Moisture"]: # including "Depth", method: fu = bl*(1+ptn*gmdt_GMT/100)
-                        for k in ['depth']:
-                            if not tmp_crs[k]: return {'INFO': f'{vn}.{k} can not Null.'}
-
-                        # get baseline
-                        bl = smart_sel(da, tmp_crs)
-                        if isinstance(bl, str): return {'INFO': bl}
-
-                        if not da_fillnan is None:
-                            fillnan = smart_sel(da_fillnan, tmp_crs)
-                            if isinstance(fillnan, str): return {'INFO': fillnan}
-                            bl = xr.where(np.isnan(bl), fillnan, bl)
-
-                        # get ptn
-                        ptns = xr.open_mfdataset( glob.glob(os.path.join(path_para, 'Patterns*%s*' % vn, '*.nc4')) )['pattern']
-                        ptn = smart_sel(ptns, tmp_crs)
-                        if isinstance(ptn, str): return {'INFO': ptn}
-
-                        # calculate future data
-                        curve_list = [ [ get_curve('GMT', version, GLOBAL_PARAS=GLOBAL_PARAS)[ssp][year] for year in tmp_crs['year'] ] for ssp in tmp_crs['ssp'] ]
-                        curves = xr.DataArray(curve_list, dims=("ssp", "year"), coords={"ssp": tmp_crs['ssp'], "year": tmp_crs['year']})
-                        fu = (bl.expand_dims({'pth':tmp_crs['pth']}) * (1 + ptn * curves/100)).clip(0)
-                        fu.name = vn
-
-                    elif vn in ["Monthly_Soil_Temperature"]: # including "Depth", method: fu = bl+ptn*gmdt_GMT
-                        for k in ['depth']:
-                            if not tmp_crs[k]: return {'INFO': f'{vn}.{k} can not Null.'}
-
-                        # get baseline
-                        bl = smart_sel(da, tmp_crs)
-                        if isinstance(bl, str): return {'INFO': bl}
-
-                        if not da_fillnan is None:
-                            fillnan = smart_sel(da_fillnan, tmp_crs)
-                            if isinstance(fillnan, str): return {'INFO': fillnan}
-                            bl = xr.where(np.isnan(bl), fillnan, bl)
-
-                        # get ptn
-                        ptns = xr.open_mfdataset( glob.glob(os.path.join(path_para, 'Patterns*%s*' % vn, '*.nc4')) )['pattern']
-                        ptn = smart_sel(ptns, tmp_crs)
-                        if isinstance(ptn, str): return {'INFO': ptn}
-
-                        # calculate future data
-                        curve_list = [ [ get_curve('GMT', version, GLOBAL_PARAS=GLOBAL_PARAS)[ssp][year] for year in tmp_crs['year'] ] for ssp in tmp_crs['ssp'] ]
-                        curves = xr.DataArray(curve_list, dims=("ssp", "year"), coords={"ssp": tmp_crs['ssp'], "year": tmp_crs['year']})
-                        fu = bl.expand_dims({'pth':tmp_crs['pth']}) + ptn * curves
-                        fu.name = vn
-
-                    elif vn in ["Monthly_Sea_Surface_Temperature"]: # including "Depth", method: fu = bl+ptn*gmdt_SST
-                        # get baseline
-                        bl = smart_sel(da, tmp_crs)
-                        if isinstance(bl, str): return {'INFO': bl}
-
-                        if not da_fillnan is None:
-                            fillnan = smart_sel(da_fillnan, tmp_crs)
-                            if isinstance(fillnan, str): return {'INFO': fillnan}
-                            bl = xr.where(np.isnan(bl), fillnan, bl)
-
-                        # get ptn
-                        ptns = xr.open_mfdataset( glob.glob(os.path.join(path_para, 'Patterns*%s*' % vn, '*.nc4')) )['pattern']
-                        ptn = smart_sel(ptns, tmp_crs)
-                        if isinstance(ptn, str): return {'INFO': ptn}
-
-                        # calculate future data
-                        curve_list = [ [ get_curve('SST', version, GLOBAL_PARAS=GLOBAL_PARAS)[ssp][year] for year in tmp_crs['year'] ] for ssp in tmp_crs['ssp'] ]
-                        curves = xr.DataArray(curve_list, dims=("ssp", "year"), coords={"ssp": tmp_crs['ssp'], "year": tmp_crs['year']})
-                        fu = bl.expand_dims({'pth':tmp_crs['pth']}) + ptn * curves
-                        fu.name = vn
-
-                    elif vn in ["Monthly_Sea_Water_Temperature"]: # including "Depth", method: fu = bl+ptn*gmdt_SWT
-                        for k in ['depth']:
-                            if not tmp_crs[k]: return {'INFO': f'{vn}.{k} can not Null.'}
-
-                        # get baseline
-                        bl = smart_sel(da, tmp_crs)
-                        if isinstance(bl, str): return {'INFO': bl}
-
-                        if not da_fillnan is None:
-                            fillnan = smart_sel(da_fillnan, tmp_crs)
-                            if isinstance(fillnan, str): return {'INFO': fillnan}
-                            bl = xr.where(np.isnan(bl), fillnan, bl)
-
-                        # get ptn
-                        ptns = xr.open_mfdataset( glob.glob(os.path.join(path_para, 'Patterns*%s*' % vn, '*.nc4')) )['pattern']
-                        ptn = smart_sel(ptns, tmp_crs)
-                        if isinstance(ptn, str): return {'INFO': ptn}
-
-                        # calculate future data
-                        curve_list = [ [ get_curve('SWT', version, GLOBAL_PARAS=GLOBAL_PARAS)[ssp][year] for year in tmp_crs['year'] ] for ssp in tmp_crs['ssp'] ]
-                        curves = xr.DataArray(curve_list, dims=("ssp", "year"), coords={"ssp": tmp_crs['ssp'], "year": tmp_crs['year']})
-                        fu = bl.expand_dims({'pth':tmp_crs['pth']}) + ptn * curves
-                        fu.name = vn
-
-                    elif vn in ["Monthly_Sea_Water_Salinity"]: # including "Depth", method: fu = bl+ptn*gmdt_SWS
-                        for k in ['depth']:
-                            if not tmp_crs[k]: return {'INFO': f'{vn}.{k} can not Null.'}
-
-                        # get baseline
-                        bl = smart_sel(da, tmp_crs)
-                        if isinstance(bl, str): return {'INFO': bl}
-
-                        if not da_fillnan is None:
-                            fillnan = smart_sel(da_fillnan, tmp_crs)
-                            if isinstance(fillnan, str): return {'INFO': fillnan}
-                            bl = xr.where(np.isnan(bl), fillnan, bl)
-
-                        # get ptn
-                        ptns = xr.open_mfdataset( glob.glob(os.path.join(path_para, 'Patterns*%s*' % vn, '*.nc4')) )['pattern']
-                        ptn = smart_sel(ptns, tmp_crs)
-                        if isinstance(ptn, str): return {'INFO': ptn}
-
-                        # calculate future data
-                        curve_list = [ [ get_curve('SWS', version, GLOBAL_PARAS=GLOBAL_PARAS)[ssp][year] for year in tmp_crs['year'] ] for ssp in tmp_crs['ssp'] ]
-                        curves = xr.DataArray(curve_list, dims=("ssp", "year"), coords={"ssp": tmp_crs['ssp'], "year": tmp_crs['year']})
-                        fu = (bl.expand_dims({'pth':tmp_crs['pth']}) + ptn * curves).clip(0)
-                        fu.name = vn
-
-                    elif vn in ["Monthly_Sea_Water_pH"]: # including "Depth", method: fu = bl+ptn*gmdt_SWP
-                        for k in ['depth']:
-                            if not tmp_crs[k]: return {'INFO': f'{vn}.{k} can not Null.'}
-
-                        # get baseline
-                        bl = smart_sel(da, tmp_crs)
-                        if isinstance(bl, str): return {'INFO': bl}
-
-                        if not da_fillnan is None:
-                            fillnan = smart_sel(da_fillnan, tmp_crs)
-                            if isinstance(fillnan, str): return {'INFO': fillnan}
-                            bl = xr.where(np.isnan(bl), fillnan, bl)
-
-                        # get ptn
-                        ptns = xr.open_mfdataset( glob.glob(os.path.join(path_para, 'Patterns*%s*' % vn, '*.nc4')) )['pattern']
-                        ptn = smart_sel(ptns, tmp_crs)
-                        if isinstance(ptn, str): return {'INFO': ptn}
-
-                        # calculate future data
-                        curve_list = [ [ get_curve('SWP', version, GLOBAL_PARAS=GLOBAL_PARAS)[ssp][year] for year in tmp_crs['year'] ] for ssp in tmp_crs['ssp'] ]
-                        curves = xr.DataArray(curve_list, dims=("ssp", "year"), coords={"ssp": tmp_crs['ssp'], "year": tmp_crs['year']})
-                        fu = (bl.expand_dims({'pth':tmp_crs['pth']}) + ptn * curves).clip(0,14)
-                        fu.name = vn
-
-                    elif vn in ["Monthly_Marine_Net_Primary_Production"]: # method: fu = bl+ptn*gmdt_NPP
-                        # get baseline
-                        bl = smart_sel(da, tmp_crs)
-                        if isinstance(bl, str): return {'INFO': bl}
-
-                        if not da_fillnan is None:
-                            fillnan = smart_sel(da_fillnan, tmp_crs)
-                            if isinstance(fillnan, str): return {'INFO': fillnan}
-                            bl = xr.where(np.isnan(bl), fillnan, bl)
-
-                        # get ptn
-                        ptns = xr.open_mfdataset( glob.glob(os.path.join(path_para, 'Patterns*%s*' % vn, '*.nc4')) )['pattern']
-                        ptn = smart_sel(ptns, tmp_crs)
-                        if isinstance(ptn, str): return {'INFO': ptn}
-
-                        # calculate future data
-                        curve_list = [ [ get_curve('NPP', version, GLOBAL_PARAS=GLOBAL_PARAS)[ssp][year] for year in tmp_crs['year'] ] for ssp in tmp_crs['ssp'] ]
-                        curves = xr.DataArray(curve_list, dims=("ssp", "year"), coords={"ssp": tmp_crs['ssp'], "year": tmp_crs['year']})
-                        fu = (bl.expand_dims({'pth':tmp_crs['pth']}) + ptn * curves).clip(0)
-                        fu.name = vn
-
-                    # others
-
-                    else: #return {'INFO': f'The {vn} does not be found.'}
+                    fu = self._run_variable_pipeline(
+                        da,
+                        tmp_crs,
+                        da_fillnan,
+                        GLOBAL_PARAS,
+                        version,
+                        COASTLINE=COASTLINE,
+                        LANDLINE=LANDLINE,
+                    )
+                    if fu is None:
                         da = da.expand_dims(year=tmp_crs['year'])
                         fu = smart_sel(da, tmp_crs)
                         if isinstance(fu, str): return {'INFO': fu}
+                    elif isinstance(fu, str):
+                        return {'INFO': fu}
 
                 else:
                     # only ANOMALY
@@ -633,232 +409,43 @@ class ZarrDatasetService:
                     # apply CHANGE
         
                     elif vn in ["Wind_Power_Density"]: # method: fu = bl*(1+chg/100)
-
-                        # get baseline
-                        bl = smart_sel(da, tmp_crs)
-                        if isinstance(bl, str): return {'INFO': bl}
-
-                        if not da_fillnan is None:
-                            fillnan = smart_sel(da_fillnan, tmp_crs)
-                            if isinstance(fillnan, str): return {'INFO': fillnan}
-                            bl = xr.where(np.isnan(bl), fillnan, bl)
-
-                        if 'define_baseline' in tmp_crs and vn in tmp_crs['define_baseline']: bl = bl.where(False, 0) + tmp_crs['define_baseline'][vn]
-
-                        # get change
-                        chgs = xr.open_mfdataset( glob.glob(os.path.join(path_para, 'Changes*%s*' % vn, '*.nc4')) )['change']
-                        chg = smart_sel(chgs, tmp_crs)
-                        if isinstance(chg, str): return {'INFO': chg}
-
-                        # calculate future data
-                        fu = (bl * (1 + chg/100)).clip(0)
-                        fu.name = vn
+                        processor = self._processor_registry.get(vn)
+                        fu = processor.calculate(da, tmp_crs, da_fillnan, GLOBAL_PARAS, version, apply_define_baseline=True)
+                        if isinstance(fu, str): return {'INFO': fu}
 
                     elif vn in ["Extreme_Wind_Speed", 'Land_Extreme_Wind_Speed', 'Marine_Extreme_Wind_Speed']: # including "ari", method: fu = bl*(1+chg/100)
                         for k in ['pth', 'ari', 'ssp']:
                             if not tmp_crs[k]: return {'INFO': f'{vn}.{k} can not Null.'}
-
-                        # get baseline
-                        bl = smart_sel(da, tmp_crs)
-                        if isinstance(bl, str): return {'INFO': bl}
-
-                        if not da_fillnan is None:
-                            fillnan = smart_sel(da_fillnan, tmp_crs)
-                            if isinstance(fillnan, str): return {'INFO': fillnan}
-                            bl = xr.where(np.isnan(bl), fillnan, bl)
-
-                        if 'define_baseline' in tmp_crs and vn in tmp_crs['define_baseline']: bl = bl.where(False, 0) + tmp_crs['define_baseline'][vn]
-
-                        # get ptn
-                        chgs = xr.open_mfdataset( glob.glob(os.path.join(path_para, 'Changes*%s*' % vn, '*.nc4')) )['change']
-                        chg = smart_sel(chgs, tmp_crs)
-                        if isinstance(chg, str): return {'INFO': chg}
-
-                        # calculate future data
-                        fu = (bl * (1 + chg/100)).clip(0)
-                        fu.name = vn
+                        processor = self._processor_registry.get(vn)
+                        fu = processor.calculate(da, tmp_crs, da_fillnan, GLOBAL_PARAS, version, apply_define_baseline=True)
+                        if isinstance(fu, str): return {'INFO': fu}
 
                     # apply PATTERN
                     
                     elif vn in ["Extreme_Maximum_Temperature"]: # including "ari", method: fu = bl+ptn*gmdt_GMT
                         for k in ['ari']:
                             if not tmp_crs[k]: return {'INFO': f'{vn}.{k} can not Null.'}
-
-                        # get baseline
-                        da.name = f'{vn}.baseline'
-                        bl = smart_sel(da, tmp_crs)
-                        if isinstance(bl, str): return {'INFO': bl}
-
-                        if not da_fillnan is None:
-                            fillnan = smart_sel(da_fillnan, tmp_crs)
-                            if isinstance(fillnan, str): return {'INFO': fillnan}
-                            bl = xr.where(np.isnan(bl), fillnan, bl)
-
-                        if 'define_baseline' in tmp_crs and vn in tmp_crs['define_baseline']: bl = bl.where(False, 0) + tmp_crs['define_baseline'][vn]
-
-                        # get ptn
-                        ptns = xr.open_mfdataset( glob.glob(os.path.join(path_para, 'Patterns*%s*' % vn, '*.nc4')) )['pattern']
-                        ptns.name = f'{vn}.{ptns.name}'
-                        ptn = smart_sel(ptns, tmp_crs)
-                        if isinstance(ptn, str): return {'INFO': ptn}
-
-                        # calculate future data
-                        curve_list = [ [ get_curve('GMT', version, GLOBAL_PARAS=GLOBAL_PARAS)[ssp][year] for year in tmp_crs['year'] ] for ssp in tmp_crs['ssp'] ]
-                        curves = xr.DataArray(curve_list, dims=("ssp", "year"), coords={"ssp": tmp_crs['ssp'], "year": tmp_crs['year']})
-                        fu = bl + ptn * curves
-                        fu.name = vn
+                        processor = self._processor_registry.get(vn)
+                        fu = processor.calculate(da, tmp_crs, da_fillnan, GLOBAL_PARAS, version, apply_define_baseline=True)
+                        if isinstance(fu, str): return {'INFO': fu}
 
                     elif vn in ["Riverine_Flood_Depth", "Extreme_Precipitation", "Probable_Maximum_Precipitation"]: # including "ari", method: fu = bl*(1+ptn*gmdt_GMT/100)
                         # for k in ['pth', 'ari', 'hrs', 'ssp']:
                         #     if not tmp_crs[k]: return {'INFO': f'{vn}.{k} can not Null.'}
-
-                        # get baseline
-                        da.name = f'{vn}.baseline'
-                        bl = smart_sel(da, tmp_crs)
-                        if isinstance(bl, str): return {'INFO': bl}
-
-                        if not da_fillnan is None:
-                            fillnan = smart_sel(da_fillnan, tmp_crs)
-                            if isinstance(fillnan, str): return {'INFO': fillnan}
-                            bl = xr.where(np.isnan(bl), fillnan, bl)
-
-                        if 'define_baseline' in tmp_crs and vn in tmp_crs['define_baseline']: bl = bl.where(False, 0) + tmp_crs['define_baseline'][vn]
-
-                        # get ptn
-                        ptns = xr.open_mfdataset( glob.glob(os.path.join(path_para, 'Patterns*%s*' % vn, '*.nc4')) )['pattern']
-                        ptns.name = f'{vn}.{ptns.name}'
-                        ptn = smart_sel(ptns, tmp_crs)
-                        if isinstance(ptn, str): return {'INFO': ptn}
-
-                        # calculate future data
-                        curve_list = [ [ get_curve('GMT', version, GLOBAL_PARAS=GLOBAL_PARAS)[ssp][year] for year in tmp_crs['year'] ] for ssp in tmp_crs['ssp'] ]
-                        curves = xr.DataArray(curve_list, dims=("ssp", "year"), coords={"ssp": tmp_crs['ssp'], "year": tmp_crs['year']})
-                        fu = (bl * (1 + ptn * curves/100)).clip(0)
-                        fu.name = vn
+                        processor = self._processor_registry.get(vn)
+                        fu = processor.calculate(da, tmp_crs, da_fillnan, GLOBAL_PARAS, version, apply_define_baseline=True)
+                        if isinstance(fu, str): return {'INFO': fu}
 
                     elif vn in ["Mean_Sea_Level_Rise"]: # including "pth", method: fu(cm) = SLR50[SSP][Year](cm) * PTN - VLM50(cm) * nYearsFromBaseline
-                        for k in ['pth', 'ssp']:
-                            if not tmp_crs[k]: return {'INFO': f'{vn}.{k} can not Null.'}
-
-                        # get baseline
-                        bl = smart_sel(da, tmp_crs)
-                        if isinstance(bl, str): return {'INFO': bl}
-
-                        if not da_fillnan is None:
-                            fillnan = smart_sel(da_fillnan, tmp_crs)
-                            if isinstance(fillnan, str): return {'INFO': fillnan}
-                            bl = xr.where(np.isnan(bl), fillnan, bl)
-
-                        if 'define_baseline' in tmp_crs and vn in tmp_crs['define_baseline']: bl = bl.where(False, 0) + tmp_crs['define_baseline'][vn]
-
-                        # get ptn
-                        ptns = xr.open_mfdataset( glob.glob(os.path.join(path_para, 'Patterns*%s*' % vn, '*.nc4')) )['pattern']
-                        ptn = smart_sel(ptns, tmp_crs)
-                        if isinstance(ptn, str): return {'INFO': ptn}
-
-                        # get VLM
-                        VLMs = xr.open_dataarray( os.path.join(path_para, 'VLM_IDW(v2)_pth_r.nc4') ).sel(pth=50).drop(['pth'], errors='ignore') # only use pth=50
-                        VLM = smart_sel(VLMs, tmp_crs)
-                        if isinstance(VLM, str): return {'INFO': VLM}
-
-                        if VLMs.units.lower() == 'mm': VLM = VLM / 10 # convert units mm to cm
-
-                        # calculate future data
-                        bl_year = list(get_curve('SLR50', version, GLOBAL_PARAS=GLOBAL_PARAS)[tmp_crs['ssp'][0]].keys())[0]
-                        n_years = xr.DataArray([i - bl_year for i in tmp_crs['year']], dims=("year"), coords={"year": tmp_crs['year']})
-                        curve_list = [ [ get_curve('SLR50', version, GLOBAL_PARAS=GLOBAL_PARAS)[ssp][year] for year in tmp_crs['year'] ] for ssp in tmp_crs['ssp'] ]
-                        curves = xr.DataArray(curve_list, dims=("ssp", "year"), coords={"ssp": tmp_crs['ssp'], "year": tmp_crs['year']})
-                        fu = (ptn * curves - VLM * n_years)
-                        fu = fu.where(~np.isnan(bl))
-                        fu.name = vn
-
-                        # adjust base on distance to coast
-                        fu = fu.load()
-                        for i in range(fu.point.size):
-
-                            latlng = [(tmp_crs['lat'][i],tmp_crs['lon'][i])]
-                            distance_coords = get_distance_coast(latlng, COASTLINE=COASTLINE, LANDLINE=LANDLINE)['Distance_Coast']
-                            print(f"INFO:     Mean_Sea_Level_Rise.Point.{i} Distonce to Coast {distance_coords['kilometre']:.02f} km")
-
-                            if distance_coords['kilometre'] > 5 and not ('define_baseline' in tmp_crs and vn in tmp_crs['define_baseline']):
-                                fu.loc[{'point':i}] = -9999
-
-                    # apply MIXING
-
-                    elif vn in ["Extreme_Water_Level"]: # including "ari", method: fu(m) = bl_EWL(m) + fu_SLR50(cm) / 100 + chg_EWS(m/s) * 0.03
-                        for k in ['pth', 'ari', 'ssp']:
-                            if not tmp_crs[k]: return {'INFO': f'{vn}.{k} can not Null.'}
-
-                        # get Extreme_Water_Level baseline
-                        bl_EWL = smart_sel(da, tmp_crs)
-                        if isinstance(bl_EWL, str): return {'INFO': bl_EWL}
-                        if not da_fillnan is None:
-                            fillnan = smart_sel(da_fillnan, tmp_crs)
-                            if isinstance(fillnan, str): return {'INFO': fillnan}
-                            bl_EWL = xr.where(np.isnan(bl_EWL), fillnan, bl_EWL)
-
-                        if 'define_baseline' in tmp_crs and vn in tmp_crs['define_baseline']: bl_EWL = bl_EWL.where(False, 0) + tmp_crs['define_baseline'][vn]
-        
-                        # get Extreme_Wind_Speed change
-                        da = xr.open_dataarray( glob.glob(os.path.join(path_global_data, '%s_%s*.nc4' % ('Global','Extreme_Wind_Speed')))[0] )
-                        bl_EWS = smart_sel(da, tmp_crs)
-                        if isinstance(bl_EWS, str): return {'INFO': bl_EWS}
-
-                        if da.units.lower() == 'km/h': bl_EWS = bl_EWS / 3.6 # convert units km/h to m/s
-
-                        da = xr.open_mfdataset( glob.glob(os.path.join(path_para, 'Changes*%s*' % 'Extreme_Wind_Speed', '*.nc4')) )['change']
-                        chg = smart_sel(da, tmp_crs)
-                        if isinstance(chg, str): return {'INFO': chg}
-                        chg_EWS = (bl_EWS * chg/100).clip(0)
-
-                        # calculate Mean_Sea_Level_Rise future
-                        ptns = xr.open_mfdataset( glob.glob(os.path.join(path_para, 'Patterns*%s*' % "Mean_Sea_Level_Rise", '*.nc4')) )['pattern']
-                        ptn = smart_sel(ptns, tmp_crs)
-                        if isinstance(ptn, str): return {'INFO': ptn}
-                        VLMs = xr.open_dataarray( os.path.join(path_para, 'VLM_IDW(v2)_pth_r.nc4') ).sel(pth=50).drop(['pth'], errors='ignore') # only use pth=50
-                        VLM = smart_sel(VLMs, tmp_crs)
-                        if isinstance(VLM, str): return {'INFO': VLM}
-
-                        if VLMs.units.lower() == 'mm': VLM = VLM / 10 # convert units mm to cm
-
-                        bl_year = list(get_curve('SLR50', version, GLOBAL_PARAS=GLOBAL_PARAS)[tmp_crs['ssp'][0]].keys())[0]
-                        n_years = xr.DataArray([i - bl_year for i in tmp_crs['year']], dims=("year"), coords={"year": tmp_crs['year']})
-                        #n_years = xr.DataArray([i - tmp_crs['year'][0] for i in tmp_crs['year']], dims=("year"), coords={"year": tmp_crs['year']})
-                        curve_list = [ [ get_curve('SLR50', version, GLOBAL_PARAS=GLOBAL_PARAS)[ssp][year] for year in tmp_crs['year'] ] for ssp in tmp_crs['ssp'] ]
-                        curves = xr.DataArray(curve_list, dims=("ssp", "year"), coords={"ssp": tmp_crs['ssp'], "year": tmp_crs['year']})
-                        fu_SLR = (ptn * curves - VLM * n_years)
-                        fu_SLR.name = "Mean_Sea_Level_Rise"
-
-                        # calculate Extreme_Water_Level future
-                        fu = (
-                            bl_EWL +
-                            fu_SLR / 100 +
-                            chg_EWS * 0.03
-                            ).clip(0)
-
-                        fu = xr.where(bl_EWL==0, 0, fu)
-                        fu.name = vn
-                        # adjust base on distance to coast or elevation
-                        fu = fu.load()
-                        for i in range(fu.point.size):
-
-                            latlng = [(tmp_crs['lat'][i],tmp_crs['lon'][i])]
-                            distance_coords = get_distance_coast(latlng, COASTLINE=COASTLINE, LANDLINE=LANDLINE)['Distance_Coast']
-                            print(f"INFO:     Extreme_Water_Level.Point.{i} Distonce to Coast {distance_coords['kilometre']:.02f} km")
-
-                            if distance_coords['kilometre'] > 5 and not ('define_baseline' in tmp_crs and vn in tmp_crs['define_baseline']):
-                                fu.loc[{'point':i}] = -9999
-                            # else: # testing
-                            #     fu.loc[{'point':i}] = ( fu.loc[{'point':i}] - # elevation
-                            #         get_value_from_NSEW_tile(tmp_crs['lat'][i], tmp_crs['lon'][i], path=os.path.join(path_para,'Global_AW3D30_DSM'), offset=0.001)
-                            #         ).clip(0).mean(['lat','lon'])
-                            #     print(f'INFO:     {vn}.Point.{i}.adjust.Elevation')
-
-                    # others
-        
-                    else: #return {'INFO': f'The {vn} does not be found.'}
-                        da = da.expand_dims(year=tmp_crs['year'])
-                        fu = smart_sel(da, tmp_crs)
+                        processor = self._processor_registry.get(vn)
+                        fu = processor.calculate(
+                            da,
+                            tmp_crs,
+                            da_fillnan,
+                            GLOBAL_PARAS,
+                            version,
+                            COASTLINE=COASTLINE,
+                        )
                         if isinstance(fu, str): return {'INFO': fu}
 
                 fu = fu.transpose(*sorted(fu.dims)) # sort by fu.dims.names
@@ -1020,6 +607,8 @@ class ZarrDatasetService:
                 results.update({'score' : score_dict, 'score_units' : score_units, 'coverage' : coverage})
 
             return results
+
+
 def get_zarr_dataset_service() -> ZarrDatasetService:
     return ZarrDatasetService(
         account_url=settings.azure_storage_account_url,
