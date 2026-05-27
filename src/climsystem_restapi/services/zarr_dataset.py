@@ -947,7 +947,11 @@ class ZarrDatasetService:
                     score_units[vn] = f"1-{tmp_crs['nscore']}"
                     score.append( tmp.fillna(-9999.).assign_attrs(units=score_units[vn], coverage=_coverage, _FillValue=-9999.) )
 
-        ofn_header = f"{opt_crs['email']}_{uuid.uuid4()}"
+        # use a safe fallback if email not provided in opt_crs
+        email = opt_crs.get('email') or 'no_email'
+        # sanitize simple problematic characters for filenames
+        email_safe = str(email).replace('@', '_at_').replace('/', '_')
+        ofn_header = f"{email_safe}_{uuid.uuid4()}"
 
         ###### return Dataset.to_dict()
         if opt_crs["format"].lower()=='dataset':
