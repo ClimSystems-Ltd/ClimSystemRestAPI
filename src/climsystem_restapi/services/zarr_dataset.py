@@ -297,6 +297,10 @@ class ZarrDatasetService:
             # reading full_data or Baseline
             dataset_context = self.read_dataset_context(fn) if fn.endswith(".zarr.zip") else xr.open_dataset(fn)
             with dataset_context as da:
+                if isinstance(da, xr.Dataset):
+                    data_var_name = list(da.data_vars.keys())[0]
+                    da = da[data_var_name]
+
                 # normalize longitudes to [-180, 180) and sort by longitude
                 da = da.assign_coords(lon=(((da.lon + 180) % 360) - 180))
                 da = da.sortby(da.lon)
