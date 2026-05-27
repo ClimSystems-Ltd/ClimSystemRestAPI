@@ -141,6 +141,8 @@ def smart_sel(da, kwargs, lat='lat', lon='lon'):
     for key in kwargs:
         if key in ['point']: continue
         if key in da.dims:
+            if isinstance(kwargs[key], (list, tuple)) and len(kwargs[key]) == 0:
+                continue
             da[key] = kwargs[key]
 
     return da
