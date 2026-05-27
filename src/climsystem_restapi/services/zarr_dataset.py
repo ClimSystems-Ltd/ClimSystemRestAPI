@@ -89,6 +89,64 @@ class ZarrDatasetService:
             return baseline.expand_dims({'pth': tmp_crs['pth']})
         return baseline
 
+    def _download_blob(self, blob_name: str) -> bytes:
+        service = BlobServiceClient(
+            account_url=self._account_url,
+            credential=ManagedIdentityCredential(),
+        )
+        blob_client = service.get_blob_client(
+            container=self._container_name,
+            blob=blob_name,
+        )
+
+        try:
+            stream = blob_client.download_blob()
+            return stream.readall()
+        except ResourceNotFoundError as exc:
+            raise ResourceNotFoundError(
+                message=f"Blob '{blob_name}' not found in container '{self._container_name}'"
+            ) from exc
+
+    def _find_zarr_root(self, extract_dir: str) -> str:
+        for root, _, files in os.walk(extract_dir):
+            if "zarr.json" in files or ".zgroup" in files or ".zmetadata" in files:
+                return root
+        return extract_dir
+
+    def _open_zarr_dataset(self, zarr_root: str) -> xr.Dataset:
+        logger.warning(f"_open_zarr_dataset: opening zarr_root={zarr_root}")
+        try:
+            return xr.open_zarr(zarr_root, zarr_version=3)
+        except TypeError:
+            return xr.open_zarr(zarr_root)
+        except Exception:
+            return xr.open_zarr(zarr_root)
+
+    def _summarize_dataset(self, dataset: xr.Dataset) -> dict:
+        coordinates = {
+            "latitude": {
+                "min": float(dataset.latitude.min()),
+                "max": float(dataset.latitude.max()),
+            },
+            "longitude": {
+                "min": float(dataset.longitude.min()),
+                "max": float(dataset.longitude.max()),
+            },
+            "time": {
+                "start": str(dataset.time[0].item()),
+                "end": str(dataset.time[-1].item()),
+            }
+            if "time" in dataset.dims
+            else None,
+        }
+
+        return {
+            "variables": list(dataset.data_vars),
+            "dimensions": {dim: len(dataset[dim]) for dim in dataset.dims},
+            "coordinates": coordinates,
+            "attributes": dataset.attrs,
+        }
+
     def _run_variable_pipeline(self, da, tmp_crs, da_fillnan, GLOBAL_PARAS, version, **kwargs):
         vn = da.name
         config = VARIABLE_PIPELINE_CONFIG.get(vn)
