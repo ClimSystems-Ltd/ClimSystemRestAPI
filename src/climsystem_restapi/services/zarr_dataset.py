@@ -7,14 +7,10 @@ import traceback
 import uuid
 from contextlib import nullcontext
 from contextlib import contextmanager
-from collections.abc import Mapping
 from typing import Any
 
 import numpy as np
 import xarray as xr
-from azure.core.exceptions import ResourceNotFoundError
-from azure.identity import ManagedIdentityCredential
-from azure.storage.blob import BlobServiceClient
 from xarray.tutorial import version
 import logging
 
@@ -23,6 +19,7 @@ from climsystem_restapi.services.GetAnomalyProcessor import GetAnomalyProcessor
 from climsystem_restapi.services.GetChangeProcessor import GetChangeProcessor
 from climsystem_restapi.services.GetBaselineProcessor import GetBaselineProcessor
 from climsystem_restapi.services.GetPatternProcessor import GetPatternProcessor
+from climsystem_restapi.services.azure_blob_zarr_store import AzureBlobZarrStore
 from climsystem_restapi.services.SeaLevelRiseProcessor import SeaLevelRiseProcessor
 from climsystem_restapi.services.ExtremeWaterLevelProcessor import ExtremeWaterLevelProcessor
 from climsystem_restapi.services.zarr_dataset_config import PROCESSOR_CLASS_MAP, VARIABLE_PIPELINE_CONFIG
@@ -36,40 +33,6 @@ from ..utils.gets import get_curve, get_distance_coast, get_value_from_NSEW_tile
 from ..utils.methods import cluster_centers, cluster_breaks
 
 logger = logging.getLogger(__name__)
-
-
-class AzureBlobZarrStore(Mapping[str, bytes]):
-    def __init__(self, account_url: str, container_name: str, prefix: str) -> None:
-        self._container_client = BlobServiceClient(
-            account_url=account_url,
-            credential=ManagedIdentityCredential(),
-        ).get_container_client(container_name)
-        self._prefix = prefix.strip("/")
-        self._keys: list[str] | None = None
-
-    def _blob_name(self, key: str) -> str:
-        if not self._prefix:
-            return key.lstrip("/")
-        return f"{self._prefix}/{key.lstrip('/')}"
-
-    def _load_keys(self) -> list[str]:
-        if self._keys is None:
-            prefix = f"{self._prefix}/" if self._prefix else ""
-            self._keys = [blob.name[len(prefix):] for blob in self._container_client.list_blobs(name_starts_with=prefix)]
-        return self._keys
-
-    def __getitem__(self, key: str) -> bytes:
-        blob_client = self._container_client.get_blob_client(self._blob_name(key))
-        try:
-            return blob_client.download_blob().readall()
-        except ResourceNotFoundError as exc:
-            raise KeyError(key) from exc
-
-    def __iter__(self):
-        return iter(self._load_keys())
-
-    def __len__(self) -> int:
-        return len(self._load_keys())
 
 
 class ZarrDatasetService:
@@ -214,13 +177,13 @@ class ZarrDatasetService:
 
     @contextmanager
     def read_dataset_context(self, blob_name: str):
-        """Open a Zarr store directly from blob storage without local extraction."""
+        """Open a Zarr folder directly from blob storage without local extraction."""
         store = AzureBlobZarrStore(self._account_url, self._container_name, blob_name)
         dataset = xr.open_zarr(store=store, zarr_version=3)
         yield dataset
 
     def _is_zarr_blob_path(self, path: str) -> bool:
-        return path.endswith(".zarr") or path.endswith(".zarr.zip")
+        return path.endswith(".zarr")
 
     async def get_info_v3(self, fns, version, cat, GLOBAL_PARAS=None):
             vns, units, results, resolution, source, coverage = [], {}, {}, {}, {}, {}
