@@ -305,7 +305,7 @@ class ZarrDatasetService:
                 da = da.assign_coords(lon=(((da.lon + 180) % 360) - 180))
                 da = da.sortby(da.lon)
                 vn = da.name
-                logger.warning(f"get_data_v3 dims: fn={fn} vn={vn} dims={dict(da.dims)} sizes={dict(da.sizes)} coords={list(da.coords)}")
+                logger.warning(f"get_data_v3 dims: fn={fn} vn={vn} dims={list(da.dims)} sizes={dict(da.sizes)} coords={list(da.coords)}")
 
                 _coverage = da.coverage if 'coverage' in da.attrs else ''
                 if _coverage not in coverages:
