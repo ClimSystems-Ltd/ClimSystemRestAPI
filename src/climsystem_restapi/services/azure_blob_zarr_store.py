@@ -3,7 +3,8 @@ from __future__ import annotations
 from azure.core.exceptions import ResourceNotFoundError
 from azure.identity import ManagedIdentityCredential
 from azure.storage.blob import BlobServiceClient
-from zarr.abc.store import BufferPrototype, ByteRequest, OffsetByteRequest, RangeByteRequest, Store, SuffixByteRequest
+from zarr.abc.store import ByteRequest, OffsetByteRequest, RangeByteRequest, Store, SuffixByteRequest
+from zarr.core.buffer import BufferPrototype
 
 
 class AzureBlobZarrStore(Store):
