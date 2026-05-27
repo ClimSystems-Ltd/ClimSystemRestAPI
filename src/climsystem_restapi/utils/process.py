@@ -59,9 +59,17 @@ def fillna(np_arr, method='nearest', invalid=None):
     modified date: 24/08/2020
     """
     import numpy as np
+    import importlib
+    try:
+        nd = importlib.import_module('scipy.ndimage')
+    except Exception:
+        nd = None
     np_arr = np.copy(np_arr)
 
     if method == 'nearest':
+
+        if nd is None:
+            raise ImportError('scipy is required for fillna(method="nearest")')
 
         if invalid is None: invalid = np.isnan(np_arr)
         ind = nd.distance_transform_edt(invalid, return_distances=False, return_indices=True)
@@ -101,6 +109,8 @@ def smart_sel(da, kwargs, lat='lat', lon='lon'):
     for key in _kwargs:
         if key in ['point']: continue
         if key in da.dims:
+            if isinstance(_kwargs[key], (list, tuple)) and len(_kwargs[key]) == 0:
+                continue
             if isinstance(_kwargs[key], (list, tuple)) and key not in [lat,lon]:
                 closest = []
                 for value in _kwargs[key]:
@@ -116,6 +126,8 @@ def smart_sel(da, kwargs, lat='lat', lon='lon'):
             elif isinstance(_kwargs[key], (str)):
                 kstr_nearest.append(f'{key}="{_kwargs[key]}"')
             elif isinstance(_kwargs[key], (list, tuple)):
+                if len(_kwargs[key]) == 0:
+                    continue
                 if isinstance(_kwargs[key][0], (str)):
                     kstr.append(f'{key}={_kwargs[key]}')
                 else:
