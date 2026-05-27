@@ -10,6 +10,7 @@ import zipfile
 import io
 import uuid
 from contextlib import nullcontext
+from contextlib import contextmanager
 from typing import Any
 
 import numpy as np
@@ -85,6 +86,7 @@ class ZarrDatasetService:
         return extract_dir
 
     def _open_zarr_dataset(self, zarr_root: str) -> xr.Dataset:
+        logger.warning(f"_open_zarr_dataset: opening zarr_root={zarr_root}")
         try:
             return xr.open_zarr(zarr_root, zarr_version=3)
         except TypeError:
@@ -127,6 +129,7 @@ class ZarrDatasetService:
         Raises ValueError if the blob content is not a zip archive containing a Zarr store.
         """
         data = self._download_blob(blob_name)
+        logger.warning(f"read_dataset: downloaded blob_name={blob_name}, bytes={len(data)}")
 
         buf = io.BytesIO(data)
         if not zipfile.is_zipfile(buf):
@@ -142,15 +145,56 @@ class ZarrDatasetService:
             try:
                 with zipfile.ZipFile(tmp_zip_path.name, "r") as archive:
                     archive.extractall(extract_dir)
+                logger.warning(f"read_dataset: extracted blob_name={blob_name} to extract_dir={extract_dir}")
 
                 zarr_root = self._find_zarr_root(extract_dir)
+                logger.warning(f"read_dataset: resolved zarr_root={zarr_root}")
                 dataset = self._open_zarr_dataset(zarr_root)
                 # load into memory so we can safely remove the extracted files
+                logger.warning(f"read_dataset: loading dataset blob_name={blob_name}")
                 dataset = dataset.load()
+                logger.warning(f"read_dataset: loaded dataset blob_name={blob_name}")
                 return dataset
             finally:
                 shutil.rmtree(extract_dir, ignore_errors=True)
         finally:
+            try:
+                os.remove(tmp_zip_path.name)
+            except Exception:
+                pass
+
+    @contextmanager
+    def read_dataset_context(self, blob_name: str):
+        """Open a zipped Zarr store lazily and keep backing files alive for the caller.
+
+        The dataset is not loaded into memory. Temporary files are removed when
+        the caller exits the context.
+        """
+        data = self._download_blob(blob_name)
+        logger.warning(f"read_dataset_context: downloaded blob_name={blob_name}, bytes={len(data)}")
+
+        buf = io.BytesIO(data)
+        if not zipfile.is_zipfile(buf):
+            raise ValueError("Blob content is not a zip archive containing a Zarr store")
+
+        tmp_zip_path = tempfile.NamedTemporaryFile(suffix=".zip", delete=False)
+        extract_dir = tempfile.mkdtemp(prefix="zarr_extract_")
+        try:
+            tmp_zip_path.write(data)
+            tmp_zip_path.flush()
+            tmp_zip_path.close()
+
+            with zipfile.ZipFile(tmp_zip_path.name, "r") as archive:
+                archive.extractall(extract_dir)
+            logger.warning(f"read_dataset_context: extracted blob_name={blob_name} to extract_dir={extract_dir}")
+
+            zarr_root = self._find_zarr_root(extract_dir)
+            logger.warning(f"read_dataset_context: resolved zarr_root={zarr_root}")
+            dataset = self._open_zarr_dataset(zarr_root)
+            logger.warning(f"read_dataset_context: opened dataset blob_name={blob_name}")
+            yield dataset
+        finally:
+            shutil.rmtree(extract_dir, ignore_errors=True)
             try:
                 os.remove(tmp_zip_path.name)
             except Exception:
@@ -162,7 +206,7 @@ class ZarrDatasetService:
             logger.warning(f"get_info_v3: fns={fns} version={version} PATH_PARA={version_paras.get('PATH_PARA')}")
             path_para = version_paras.get('PATH_PARA')
             for fn in fns:
-                dataset_context = nullcontext(self.read_dataset(fn)) if fn.endswith(".zarr.zip") else xr.open_dataset(fn)
+                dataset_context = self.read_dataset_context(fn) if fn.endswith(".zarr.zip") else xr.open_dataset(fn)
                 with dataset_context as ds:
                     vn = list(ds.data_vars.keys())[0]
                     if not (cat==['__no__'] and 'cat' in ds.coords):
@@ -251,7 +295,7 @@ class ZarrDatasetService:
         for fn in fns:
 
             # reading full_data or Baseline
-            dataset_context = nullcontext(self.read_dataset(fn)) if fn.endswith(".zarr.zip") else xr.open_dataset(fn)
+            dataset_context = self.read_dataset_context(fn) if fn.endswith(".zarr.zip") else xr.open_dataset(fn)
             with dataset_context as da:
                 # normalize longitudes to [-180, 180) and sort by longitude
                 da = da.assign_coords(lon=(((da.lon + 180) % 360) - 180))
