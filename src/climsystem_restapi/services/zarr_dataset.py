@@ -4,13 +4,10 @@ import datetime
 import glob
 import os
 import traceback
-import shutil
-import tempfile
-import zipfile
-import io
 import uuid
 from contextlib import nullcontext
 from contextlib import contextmanager
+from collections.abc import Mapping
 from typing import Any
 
 import numpy as np
@@ -39,6 +36,40 @@ from ..utils.gets import get_curve, get_distance_coast, get_value_from_NSEW_tile
 from ..utils.methods import cluster_centers, cluster_breaks
 
 logger = logging.getLogger(__name__)
+
+
+class AzureBlobZarrStore(Mapping[str, bytes]):
+    def __init__(self, account_url: str, container_name: str, prefix: str) -> None:
+        self._container_client = BlobServiceClient(
+            account_url=account_url,
+            credential=ManagedIdentityCredential(),
+        ).get_container_client(container_name)
+        self._prefix = prefix.strip("/")
+        self._keys: list[str] | None = None
+
+    def _blob_name(self, key: str) -> str:
+        if not self._prefix:
+            return key.lstrip("/")
+        return f"{self._prefix}/{key.lstrip('/')}"
+
+    def _load_keys(self) -> list[str]:
+        if self._keys is None:
+            prefix = f"{self._prefix}/" if self._prefix else ""
+            self._keys = [blob.name[len(prefix):] for blob in self._container_client.list_blobs(name_starts_with=prefix)]
+        return self._keys
+
+    def __getitem__(self, key: str) -> bytes:
+        blob_client = self._container_client.get_blob_client(self._blob_name(key))
+        try:
+            return blob_client.download_blob().readall()
+        except ResourceNotFoundError as exc:
+            raise KeyError(key) from exc
+
+    def __iter__(self):
+        return iter(self._load_keys())
+
+    def __len__(self) -> int:
+        return len(self._load_keys())
 
 
 class ZarrDatasetService:
@@ -88,64 +119,6 @@ class ZarrDatasetService:
         if expand_pth and tmp_crs.get('pth'):
             return baseline.expand_dims({'pth': tmp_crs['pth']})
         return baseline
-
-    def _download_blob(self, blob_name: str) -> bytes:
-        service = BlobServiceClient(
-            account_url=self._account_url,
-            credential=ManagedIdentityCredential(),
-        )
-        blob_client = service.get_blob_client(
-            container=self._container_name,
-            blob=blob_name,
-        )
-
-        try:
-            stream = blob_client.download_blob()
-            return stream.readall()
-        except ResourceNotFoundError as exc:
-            raise ResourceNotFoundError(
-                message=f"Blob '{blob_name}' not found in container '{self._container_name}'"
-            ) from exc
-
-    def _find_zarr_root(self, extract_dir: str) -> str:
-        for root, _, files in os.walk(extract_dir):
-            if "zarr.json" in files or ".zgroup" in files or ".zmetadata" in files:
-                return root
-        return extract_dir
-
-    def _open_zarr_dataset(self, zarr_root: str) -> xr.Dataset:
-        logger.warning(f"_open_zarr_dataset: opening zarr_root={zarr_root}")
-        try:
-            return xr.open_zarr(zarr_root, zarr_version=3)
-        except TypeError:
-            return xr.open_zarr(zarr_root)
-        except Exception:
-            return xr.open_zarr(zarr_root)
-
-    def _summarize_dataset(self, dataset: xr.Dataset) -> dict:
-        coordinates = {
-            "latitude": {
-                "min": float(dataset.latitude.min()),
-                "max": float(dataset.latitude.max()),
-            },
-            "longitude": {
-                "min": float(dataset.longitude.min()),
-                "max": float(dataset.longitude.max()),
-            },
-            "time": {
-                "start": str(dataset.time[0].item()),
-                "end": str(dataset.time[-1].item()),
-            }
-            if "time" in dataset.dims
-            else None,
-        }
-
-        return {
-            "variables": list(dataset.data_vars),
-            "dimensions": {dim: len(dataset[dim]) for dim in dataset.dims},
-            "coordinates": coordinates,
-            "attributes": dataset.attrs,
-        }
 
     def _run_variable_pipeline(self, da, tmp_crs, da_fillnan, GLOBAL_PARAS, version, **kwargs):
         vn = da.name
@@ -241,40 +214,13 @@ class ZarrDatasetService:
 
     @contextmanager
     def read_dataset_context(self, blob_name: str):
-        """Open a zipped Zarr store lazily and keep backing files alive for the caller.
+        """Open a Zarr store directly from blob storage without local extraction."""
+        store = AzureBlobZarrStore(self._account_url, self._container_name, blob_name)
+        dataset = xr.open_zarr(store=store, zarr_version=3)
+        yield dataset
 
-        The dataset is not loaded into memory. Temporary files are removed when
-        the caller exits the context.
-        """
-        data = self._download_blob(blob_name)
-        logger.warning(f"read_dataset_context: downloaded blob_name={blob_name}, bytes={len(data)}")
-
-        buf = io.BytesIO(data)
-        if not zipfile.is_zipfile(buf):
-            raise ValueError("Blob content is not a zip archive containing a Zarr store")
-
-        tmp_zip_path = tempfile.NamedTemporaryFile(suffix=".zip", delete=False)
-        extract_dir = tempfile.mkdtemp(prefix="zarr_extract_")
-        try:
-            tmp_zip_path.write(data)
-            tmp_zip_path.flush()
-            tmp_zip_path.close()
-
-            with zipfile.ZipFile(tmp_zip_path.name, "r") as archive:
-                archive.extractall(extract_dir)
-            logger.warning(f"read_dataset_context: extracted blob_name={blob_name} to extract_dir={extract_dir}")
-
-            zarr_root = self._find_zarr_root(extract_dir)
-            logger.warning(f"read_dataset_context: resolved zarr_root={zarr_root}")
-            dataset = self._open_zarr_dataset(zarr_root)
-            logger.warning(f"read_dataset_context: opened dataset blob_name={blob_name}")
-            yield dataset
-        finally:
-            shutil.rmtree(extract_dir, ignore_errors=True)
-            try:
-                os.remove(tmp_zip_path.name)
-            except Exception:
-                pass
+    def _is_zarr_blob_path(self, path: str) -> bool:
+        return path.endswith(".zarr") or path.endswith(".zarr.zip")
 
     async def get_info_v3(self, fns, version, cat, GLOBAL_PARAS=None):
             vns, units, results, resolution, source, coverage = [], {}, {}, {}, {}, {}
@@ -282,7 +228,7 @@ class ZarrDatasetService:
             logger.warning(f"get_info_v3: fns={fns} version={version} PATH_PARA={version_paras.get('PATH_PARA')}")
             path_para = version_paras.get('PATH_PARA')
             for fn in fns:
-                dataset_context = self.read_dataset_context(fn) if fn.endswith(".zarr.zip") else xr.open_dataset(fn)
+                dataset_context = self.read_dataset_context(fn) if self._is_zarr_blob_path(fn) else xr.open_dataset(fn)
                 with dataset_context as ds:
                     vn = list(ds.data_vars.keys())[0]
                     if not (cat==['__no__'] and 'cat' in ds.coords):
@@ -371,7 +317,7 @@ class ZarrDatasetService:
         for fn in fns:
 
             # reading full_data or Baseline
-            dataset_context = self.read_dataset_context(fn) if fn.endswith(".zarr.zip") else xr.open_dataset(fn)
+            dataset_context = self.read_dataset_context(fn) if self._is_zarr_blob_path(fn) else xr.open_dataset(fn)
             with dataset_context as da:
                 if isinstance(da, xr.Dataset):
                     data_var_name = list(da.data_vars.keys())[0]
