@@ -8,6 +8,7 @@ PROCESSOR_CLASS_MAP = {
 
 VARIABLE_PIPELINE_CONFIG = {
     "Snowfall_Cat": {
+        "applies_to": ["year"],
         "required_keys": ["year"],
         "steps": [
             {"type": "select", "output": "baseline", "apply_define_baseline": True},
@@ -16,6 +17,7 @@ VARIABLE_PIPELINE_CONFIG = {
         ],
     },
     "Monthly_Mean_Snowfall": {
+        "applies_to": ["month"],
         "required_keys": ["pth", "month", "ssp"],
         "expand_pth": True,
         "steps": [
@@ -25,6 +27,7 @@ VARIABLE_PIPELINE_CONFIG = {
         ],
     },
     "Monthly_Mean_Runoff": {
+        "applies_to": ["month"],
         "required_keys": ["pth", "month", "ssp"],
         "expand_pth": True,
         "steps": [
@@ -34,6 +37,7 @@ VARIABLE_PIPELINE_CONFIG = {
         ],
     },
     "Monthly_Mean_Precipitation": {
+        "applies_to": ["month"],
         "required_keys": ["pth", "month", "ssp"],
         "expand_pth": True,
         "steps": [
@@ -43,6 +47,7 @@ VARIABLE_PIPELINE_CONFIG = {
         ],
     },
     "Monthly_Relative_Humidity": {
+        "applies_to": ["month"],
         "required_keys": ["pth", "month", "ssp"],
         "expand_pth": True,
         "steps": [
@@ -52,6 +57,7 @@ VARIABLE_PIPELINE_CONFIG = {
         ],
     },
     "Monthly_Solar_Radiation": {
+        "applies_to": ["month"],
         "required_keys": ["pth", "month", "ssp"],
         "expand_pth": True,
         "steps": [
@@ -61,6 +67,7 @@ VARIABLE_PIPELINE_CONFIG = {
         ],
     },
     "Monthly_Wind_Speed": {
+        "applies_to": ["month"],
         "required_keys": ["pth", "month", "ssp"],
         "expand_pth": True,
         "steps": [
@@ -70,6 +77,7 @@ VARIABLE_PIPELINE_CONFIG = {
         ],
     },
     "Monthly_Snow_Depth": {
+        "applies_to": ["month"],
         "required_keys": ["pth", "month", "ssp"],
         "expand_pth": True,
         "steps": [
@@ -79,6 +87,7 @@ VARIABLE_PIPELINE_CONFIG = {
         ],
     },
     "Monthly_Mean_Temperature": {
+        "applies_to": ["month"],
         "required_keys": ["pth", "month", "ssp"],
         "expand_pth": True,
         "steps": [
@@ -88,6 +97,7 @@ VARIABLE_PIPELINE_CONFIG = {
         ],
     },
     "Monthly_Maximum_Temperature": {
+        "applies_to": ["month"],
         "required_keys": ["pth", "month", "ssp"],
         "expand_pth": True,
         "steps": [
@@ -97,6 +107,7 @@ VARIABLE_PIPELINE_CONFIG = {
         ],
     },
     "Monthly_Minimum_Temperature": {
+        "applies_to": ["month"],
         "required_keys": ["pth", "month", "ssp"],
         "expand_pth": True,
         "steps": [
@@ -106,6 +117,7 @@ VARIABLE_PIPELINE_CONFIG = {
         ],
     },
     "Monthly_Soil_Moisture": {
+        "applies_to": ["month"],
         "required_keys": ["pth", "month", "ssp"],
         "expand_pth": True,
         "steps": [
@@ -115,6 +127,7 @@ VARIABLE_PIPELINE_CONFIG = {
         ],
     },
     "Monthly_Soil_Temperature": {
+        "applies_to": ["month"],
         "required_keys": ["pth", "month", "ssp"],
         "expand_pth": True,
         "steps": [
@@ -124,6 +137,7 @@ VARIABLE_PIPELINE_CONFIG = {
         ],
     },
     "Monthly_Sea_Surface_Temperature": {
+        "applies_to": ["month"],
         "required_keys": ["pth", "month", "ssp"],
         "expand_pth": True,
         "steps": [
@@ -133,6 +147,7 @@ VARIABLE_PIPELINE_CONFIG = {
         ],
     },
     "Monthly_Sea_Water_Temperature": {
+        "applies_to": ["month"],
         "required_keys": ["pth", "month", "ssp"],
         "expand_pth": True,
         "steps": [
@@ -142,6 +157,7 @@ VARIABLE_PIPELINE_CONFIG = {
         ],
     },
     "Monthly_Sea_Water_Salinity": {
+        "applies_to": ["month"],
         "required_keys": ["pth", "month", "ssp"],
         "expand_pth": True,
         "steps": [
@@ -151,6 +167,7 @@ VARIABLE_PIPELINE_CONFIG = {
         ],
     },
     "Monthly_Sea_Water_pH": {
+        "applies_to": ["month"],
         "required_keys": ["pth", "month", "ssp"],
         "expand_pth": True,
         "steps": [
@@ -160,6 +177,7 @@ VARIABLE_PIPELINE_CONFIG = {
         ],
     },
     "Monthly_Marine_Net_Primary_Production": {
+        "applies_to": ["month"],
         "required_keys": ["pth", "month", "ssp"],
         "expand_pth": True,
         "steps": [
@@ -169,6 +187,7 @@ VARIABLE_PIPELINE_CONFIG = {
         ],
     },
     "Wind_Power_Density": {
+        "applies_to": ["year"],
         "required_keys": ["pth", "ari", "ssp"],
         "expand_pth": True,
         "apply_define_baseline": True,
@@ -179,6 +198,7 @@ VARIABLE_PIPELINE_CONFIG = {
         ],
     },
     "Extreme_Wind_Speed": {
+        "applies_to": ["year"],
         "required_keys": ["pth", "ari", "ssp"],
         "expand_pth": True,
         "apply_define_baseline": True,
@@ -189,6 +209,7 @@ VARIABLE_PIPELINE_CONFIG = {
         ],
     },
     "Land_Extreme_Wind_Speed": {
+        "applies_to": ["year"],
         "required_keys": ["pth", "ari", "ssp"],
         "expand_pth": True,
         "apply_define_baseline": True,
@@ -199,6 +220,7 @@ VARIABLE_PIPELINE_CONFIG = {
         ],
     },
     "Marine_Extreme_Wind_Speed": {
+        "applies_to": ["year"],
         "required_keys": ["pth", "ari", "ssp"],
         "expand_pth": True,
         "apply_define_baseline": True,
@@ -209,6 +231,7 @@ VARIABLE_PIPELINE_CONFIG = {
         ],
     },
     "Extreme_Maximum_Temperature": {
+        "applies_to": ["year"],
         "required_keys": ["ari"],
         "expand_pth": False,
         "apply_define_baseline": True,
@@ -219,6 +242,7 @@ VARIABLE_PIPELINE_CONFIG = {
         ],
     },
     "Riverine_Flood_Depth": {
+        "applies_to": ["year"],
         "required_keys": ["ari"],
         "expand_pth": False,
         "apply_define_baseline": True,
@@ -229,6 +253,7 @@ VARIABLE_PIPELINE_CONFIG = {
         ],
     },
     "Extreme_Precipitation": {
+        "applies_to": ["year"],
         "required_keys": ["ari"],
         "expand_pth": False,
         "apply_define_baseline": True,
@@ -239,6 +264,7 @@ VARIABLE_PIPELINE_CONFIG = {
         ],
     },
     "Probable_Maximum_Precipitation": {
+        "applies_to": ["year"],
         "required_keys": ["ari"],
         "expand_pth": False,
         "apply_define_baseline": True,
@@ -249,14 +275,17 @@ VARIABLE_PIPELINE_CONFIG = {
         ],
     },
     "Mean_Sea_Level_Rise": {
+        "applies_to": ["year"],
         "required_keys": ["pth", "ssp"],
         "steps": [{"type": "special", "processor": "Mean_Sea_Level_Rise"}],
     },
     "Extreme_Water_Level": {
+        "applies_to": ["year"],
         "required_keys": ["pth", "ari", "ssp"],
         "steps": [{"type": "special", "processor": "Extreme_Water_Level"}],
     },
     "KBDI_Fire_Risk": {
+        "applies_to": ["year"],
         "steps": [
             {"type": "select", "output": "baseline"},
             {
@@ -272,6 +301,7 @@ VARIABLE_PIPELINE_CONFIG = {
         ],
     },
     "FFDI_Fire_Risk": {
+        "applies_to": ["year"],
         "steps": [
             {"type": "select", "output": "baseline"},
             {
@@ -287,6 +317,7 @@ VARIABLE_PIPELINE_CONFIG = {
         ],
     },
     "Forest_Fire_Danger_Index": {
+        "applies_to": ["year"],
         "steps": [
             {"type": "select", "output": "baseline"},
             {

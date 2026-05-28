@@ -91,6 +91,11 @@ class ZarrDatasetService:
         if not config:
             return None
 
+        time_scope = kwargs.get('time_scope')
+        applies_to = config.get('applies_to')
+        if applies_to and time_scope not in applies_to:
+            return None
+
         for key in config.get('required_keys', []):
             if not tmp_crs.get(key):
                 return f'{vn}.{key} can not Null.'
@@ -391,6 +396,7 @@ class ZarrDatasetService:
                         LANDLINE=LANDLINE,
                         smart_sel=smart_sel,
                         path_para=path_para,
+                        time_scope='year',
                     )
                     if isinstance(fu, str):
                         return {'INFO': fu}
@@ -426,6 +432,7 @@ class ZarrDatasetService:
                         LANDLINE=LANDLINE,
                         smart_sel=smart_sel,
                         path_para=path_para,
+                        time_scope='month',
                     )
                     if fu is None:
                         da = da.expand_dims(year=tmp_crs['year'])
@@ -445,6 +452,7 @@ class ZarrDatasetService:
                         LANDLINE=LANDLINE,
                         smart_sel=smart_sel,
                         path_para=path_para,
+                        time_scope='other',
                     )
                     if isinstance(fu, str): return {'INFO': fu}
                     if fu is None:
