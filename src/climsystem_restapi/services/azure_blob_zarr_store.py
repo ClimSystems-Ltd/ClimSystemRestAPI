@@ -22,10 +22,19 @@ class AzureBlobZarrStore(Store):
             return key.lstrip("/")
         return f"{self._prefix}/{key.lstrip('/')}"
 
+    def _relative_blob_name(self, blob_name: str) -> str:
+        if not self._prefix:
+            return blob_name.lstrip("/")
+        if blob_name == self._prefix:
+            return ""
+        if blob_name.startswith(f"{self._prefix}/"):
+            return blob_name[len(self._prefix) + 1 :]
+        return blob_name
+
     def _load_keys(self) -> list[str]:
         if self._keys is None:
             prefix = f"{self._prefix}/" if self._prefix else ""
-            self._keys = [blob.name[len(prefix) :] for blob in self._container_client.list_blobs(name_starts_with=prefix)]
+            self._keys = [self._relative_blob_name(blob.name) for blob in self._container_client.list_blobs(name_starts_with=prefix)]
         return self._keys
 
     def __eq__(self, value: object) -> bool:
@@ -81,7 +90,7 @@ class AzureBlobZarrStore(Store):
             prefix = f"{prefix}/"
         combined_prefix = f"{self._prefix}/{prefix}" if self._prefix else prefix
         for blob in self._container_client.list_blobs(name_starts_with=combined_prefix):
-            yield blob.name[len(self._prefix) + 1 :] if self._prefix else blob.name
+            yield self._relative_blob_name(blob.name)
 
     async def list_dir(self, prefix: str):
         if prefix and not prefix.endswith("/"):
@@ -89,7 +98,9 @@ class AzureBlobZarrStore(Store):
         combined_prefix = f"{self._prefix}/{prefix}" if self._prefix else prefix
         seen: set[str] = set()
         for blob in self._container_client.list_blobs(name_starts_with=combined_prefix):
-            relative = blob.name[len(combined_prefix) :]
+            relative = self._relative_blob_name(blob.name)
+            if prefix:
+                relative = relative[len(prefix) :] if relative.startswith(prefix) else relative
             head = relative.split("/", 1)[0]
             if head and head not in seen:
                 seen.add(head)

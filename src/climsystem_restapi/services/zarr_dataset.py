@@ -179,8 +179,15 @@ class ZarrDatasetService:
     def read_dataset_context(self, blob_name: str):
         """Open a Zarr folder directly from blob storage without local extraction."""
         store = AzureBlobZarrStore(self._account_url, self._container_name, blob_name)
-        dataset = xr.open_zarr(store=store, zarr_version=3)
-        yield dataset
+        last_error = None
+        for open_kwargs in ({"zarr_version": 3}, {"zarr_version": 2}):
+            try:
+                dataset = xr.open_zarr(store=store, **open_kwargs)
+                yield dataset
+                return
+            except Exception as exc:
+                last_error = exc
+        raise last_error
 
     def _is_zarr_blob_path(self, path: str) -> bool:
         return path.endswith(".zarr")
