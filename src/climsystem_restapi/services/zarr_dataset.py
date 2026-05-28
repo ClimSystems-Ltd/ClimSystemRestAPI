@@ -20,6 +20,7 @@ from climsystem_restapi.services.GetChangeProcessor import GetChangeProcessor
 from climsystem_restapi.services.GetBaselineProcessor import GetBaselineProcessor
 from climsystem_restapi.services.GetPatternProcessor import GetPatternProcessor
 from climsystem_restapi.services.azure_blob_zarr_store import AzureBlobZarrStore
+from climsystem_restapi.services.FireRiskVegetationCoverageProcessor import FireRiskVegetationCoverageProcessor
 from climsystem_restapi.services.SeaLevelRiseProcessor import SeaLevelRiseProcessor
 from climsystem_restapi.services.ExtremeWaterLevelProcessor import ExtremeWaterLevelProcessor
 from climsystem_restapi.services.zarr_dataset_config import PROCESSOR_CLASS_MAP, VARIABLE_PIPELINE_CONFIG
@@ -46,6 +47,7 @@ class ZarrDatasetService:
         self._pattern_processor = GetPatternProcessor()
         self._future_processor = CalculateFutureProcessor()
         self._processor_registry = self._init_processors()
+        self._fire_risk_variables = ["KBDI_Fire_Risk", "FFDI_Fire_Risk", "Forest_Fire_Danger_Index"]
 
     def _get_baseline(self, da, tmp_crs, da_fillnan, GLOBAL_PARAS, version):
         return self._baseline_processor.calculate(da, tmp_crs, da_fillnan, GLOBAL_PARAS, version)
@@ -97,6 +99,23 @@ class ZarrDatasetService:
         for step in config.get('steps', []):
             step_type = step.get('type')
 
+            if step_type == 'select':
+                selector = kwargs.get('smart_sel')
+                if selector is None:
+                    return f'{vn}.smart_sel can not Null.'
+                selected = selector(da, tmp_crs)
+                if isinstance(selected, str):
+                    return selected
+                if da_fillnan is not None:
+                    fillnan = selector(da_fillnan, tmp_crs)
+                    if isinstance(fillnan, str):
+                        return fillnan
+                    selected = xr.where(np.isnan(selected), fillnan, selected)
+                if step.get('apply_define_baseline', False) and 'define_baseline' in tmp_crs and vn in tmp_crs['define_baseline']:
+                    selected = selected.where(False, 0) + tmp_crs['define_baseline'][vn]
+                context[step.get('output', 'baseline')] = selected
+                continue
+
             if step_type == 'baseline':
                 baseline = self._baseline_processor.calculate(
                     da,
@@ -113,7 +132,19 @@ class ZarrDatasetService:
                 continue
 
             if step_type == 'anomaly':
-                anomaly = self._anomaly_processor.calculate(da, tmp_crs, da_fillnan, GLOBAL_PARAS, version)
+                if step.get('source') == 'file':
+                    selector = kwargs.get('smart_sel')
+                    if selector is None:
+                        return f'{vn}.smart_sel can not Null.'
+                    pattern = step.get('glob_pattern', 'Anomalys*%s*') % vn
+                    anomaly_files = glob.glob(os.path.join(version_paras := GLOBAL_PARAS[version] if GLOBAL_PARAS else {}, pattern, '*.nc4')) if False else None
+                    anomaly_files = glob.glob(os.path.join(kwargs.get('PATH_PARA', ''), pattern, '*.nc4'))
+                    if not anomaly_files:
+                        return f'{vn}.anomaly can not Null.'
+                    anomaly_data = xr.open_mfdataset(anomaly_files)[step.get('data_var', 'anomaly')]
+                    anomaly = selector(anomaly_data, tmp_crs)
+                else:
+                    anomaly = self._anomaly_processor.calculate(da, tmp_crs, da_fillnan, GLOBAL_PARAS, version)
                 if isinstance(anomaly, str):
                     return anomaly
                 context[step.get('output', 'delta')] = anomaly
@@ -157,6 +188,33 @@ class ZarrDatasetService:
                 context[step.get('output', 'future')] = fu
                 continue
 
+            if step_type == 'transform':
+                input_key = step.get('input', 'baseline')
+                source_data = context.get(input_key)
+                if source_data is None:
+                    return f'{vn}.{input_key} can not Null.'
+                processor = self._processor_registry.get(step['processor'])
+                if processor is None:
+                    return f'Processor {step["processor"]} for {vn} not available.'
+                transform_kwargs = {
+                    key: value
+                    for key, value in step.items()
+                    if key not in {'type', 'processor', 'input', 'output'}
+                }
+                result = processor.calculate(
+                    source_data,
+                    tmp_crs,
+                    da_fillnan,
+                    GLOBAL_PARAS,
+                    version,
+                    **transform_kwargs,
+                    **kwargs,
+                )
+                if isinstance(result, str):
+                    return result
+                context[step.get('output', input_key)] = result
+                continue
+
             if step_type == 'special':
                 processor = self._processor_registry.get(step['processor'])
                 if processor is None:
@@ -173,7 +231,10 @@ class ZarrDatasetService:
 
             return f'Unsupported pipeline step type: {step_type}'
 
-        return context.get('future') or context.get('baseline') or context.get('delta')
+        for output_key in ('future', 'baseline', 'delta'):
+            if output_key in context:
+                return context[output_key]
+        return None
 
     @contextmanager
     def read_dataset_context(self, blob_name: str):
@@ -320,23 +381,39 @@ class ZarrDatasetService:
 
                 # start calculating
                 if 'year' in da.dims:
+                    fu = self._run_variable_pipeline(
+                        da,
+                        tmp_crs,
+                        da_fillnan,
+                        GLOBAL_PARAS,
+                        version,
+                        COASTLINE=COASTLINE,
+                        LANDLINE=LANDLINE,
+                        smart_sel=smart_sel,
+                        path_para=path_para,
+                    )
+                    if isinstance(fu, str):
+                        return {'INFO': fu}
+                    if fu is None:
+                        fu = smart_sel(da, tmp_crs)
+                        if isinstance(fu, str): return {'INFO': fu}
 
-                    fu = smart_sel(da, tmp_crs)
-                    if isinstance(fu, str): return {'INFO': fu}
+                        if not da_fillnan is None:
+                            fillnan = smart_sel(da_fillnan, tmp_crs)
+                            if isinstance(fillnan, str): return {'INFO': fillnan}
+                            fu = xr.where(np.isnan(fu), fillnan, fu)
 
-                    if not da_fillnan is None:
-                        fillnan = smart_sel(da_fillnan, tmp_crs)
-                        if isinstance(fillnan, str): return {'INFO': fillnan}
-                        fu = xr.where(np.isnan(fu), fillnan, fu)
-
-                    # adjust base on Landcover/Vegeta_Coverage
-                    if vn in ["KBDI_Fire_Risk", "FFDI_Fire_Risk", "Forest_Fire_Danger_Index"]:
-                        fu = fu.load()
-                        for i in range(fu.point.size):
-                            Landcover = get_value_from_NSEW_tile(tmp_crs['lat'][i], tmp_crs['lon'][i], path=os.path.join(path_para,'Global_GLC_FCS30_2020'), offset=0.0015)
-                            Vegeta_Coverage = (np.where((10<=Landcover) & (Landcover<=180), 1, 0).sum() / Landcover.size) if not Landcover is None else 1
-                            fu.loc[{'point':i}] = fu.sel(point=i) * Vegeta_Coverage
-                            print(f'INFO:     {vn}.Point.{i}.Vegeta_Coverage: {Vegeta_Coverage*100:.02f}%')
+                        # adjust base on Landcover/Vegeta_Coverage
+                        if vn in self._fire_risk_variables:
+                            fu = FireRiskVegetationCoverageProcessor().calculate(
+                                fu,
+                                tmp_crs,
+                                da_fillnan,
+                                GLOBAL_PARAS,
+                                version,
+                                path_para=path_para,
+                            )
+                            if isinstance(fu, str): return {'INFO': fu}
 
                 elif 'month' in da.dims:
                     fu = self._run_variable_pipeline(
@@ -347,6 +424,8 @@ class ZarrDatasetService:
                         version,
                         COASTLINE=COASTLINE,
                         LANDLINE=LANDLINE,
+                        smart_sel=smart_sel,
+                        path_para=path_para,
                     )
                     if fu is None:
                         da = da.expand_dims(year=tmp_crs['year'])
@@ -356,71 +435,20 @@ class ZarrDatasetService:
                         return {'INFO': fu}
 
                 else:
-                    # only ANOMALY
-        
-                    if vn in ["Snowfall_Cat"]: # method: fu = bl+anomaly
-
-                        # get baseline
-                        bl = smart_sel(da, tmp_crs)
-                        if isinstance(bl, str): return {'INFO': bl}
-
-                        if not da_fillnan is None:
-                            fillnan = smart_sel(da_fillnan, tmp_crs)
-                            if isinstance(fillnan, str): return {'INFO': fillnan}
-                            bl = xr.where(np.isnan(bl), fillnan, bl)
-
-                        if 'define_baseline' in tmp_crs and vn in tmp_crs['define_baseline']: bl = bl.where(False, 0) + tmp_crs['define_baseline'][vn]
-
-                        # get anomaly
-                        anomalys = xr.open_mfdataset( glob.glob(os.path.join(path_para, 'Anomalys*%s*' % vn, '*.nc4')) )['anomaly']
-                        anomaly = smart_sel(anomalys, tmp_crs)
-                        if isinstance(anomaly, str): return {'INFO': anomaly}
-
-                        # calculate future data
-                        fu = (bl + anomaly).clip(0,100)
-                        fu.name = vn
-
-                    # apply CHANGE
-        
-                    elif vn in ["Wind_Power_Density"]: # method: fu = bl*(1+chg/100)
-                        processor = self._processor_registry.get(vn)
-                        fu = processor.calculate(da, tmp_crs, da_fillnan, GLOBAL_PARAS, version, apply_define_baseline=True)
-                        if isinstance(fu, str): return {'INFO': fu}
-
-                    elif vn in ["Extreme_Wind_Speed", 'Land_Extreme_Wind_Speed', 'Marine_Extreme_Wind_Speed']: # including "ari", method: fu = bl*(1+chg/100)
-                        for k in ['pth', 'ari', 'ssp']:
-                            if not tmp_crs[k]: return {'INFO': f'{vn}.{k} can not Null.'}
-                        processor = self._processor_registry.get(vn)
-                        fu = processor.calculate(da, tmp_crs, da_fillnan, GLOBAL_PARAS, version, apply_define_baseline=True)
-                        if isinstance(fu, str): return {'INFO': fu}
-
-                    # apply PATTERN
-                    
-                    elif vn in ["Extreme_Maximum_Temperature"]: # including "ari", method: fu = bl+ptn*gmdt_GMT
-                        for k in ['ari']:
-                            if not tmp_crs[k]: return {'INFO': f'{vn}.{k} can not Null.'}
-                        processor = self._processor_registry.get(vn)
-                        fu = processor.calculate(da, tmp_crs, da_fillnan, GLOBAL_PARAS, version, apply_define_baseline=True)
-                        if isinstance(fu, str): return {'INFO': fu}
-
-                    elif vn in ["Riverine_Flood_Depth", "Extreme_Precipitation", "Probable_Maximum_Precipitation"]: # including "ari", method: fu = bl*(1+ptn*gmdt_GMT/100)
-                        # for k in ['pth', 'ari', 'hrs', 'ssp']:
-                        #     if not tmp_crs[k]: return {'INFO': f'{vn}.{k} can not Null.'}
-                        processor = self._processor_registry.get(vn)
-                        fu = processor.calculate(da, tmp_crs, da_fillnan, GLOBAL_PARAS, version, apply_define_baseline=True)
-                        if isinstance(fu, str): return {'INFO': fu}
-
-                    elif vn in ["Mean_Sea_Level_Rise"]: # including "pth", method: fu(cm) = SLR50[SSP][Year](cm) * PTN - VLM50(cm) * nYearsFromBaseline
-                        processor = self._processor_registry.get(vn)
-                        fu = processor.calculate(
-                            da,
-                            tmp_crs,
-                            da_fillnan,
-                            GLOBAL_PARAS,
-                            version,
-                            COASTLINE=COASTLINE,
-                        )
-                        if isinstance(fu, str): return {'INFO': fu}
+                    fu = self._run_variable_pipeline(
+                        da,
+                        tmp_crs,
+                        da_fillnan,
+                        GLOBAL_PARAS,
+                        version,
+                        COASTLINE=COASTLINE,
+                        LANDLINE=LANDLINE,
+                        smart_sel=smart_sel,
+                        path_para=path_para,
+                    )
+                    if isinstance(fu, str): return {'INFO': fu}
+                    if fu is None:
+                        return {'INFO': f'{vn} is not configured in VARIABLE_PIPELINE_CONFIG.'}
 
                 fu = fu.transpose(*sorted(fu.dims)) # sort by fu.dims.names
                 if 'pth' in fu.dims: tmp_adjust_pth = fu.values; tmp_adjust_pth.sort(axis=fu.dims.index('pth')); fu.values = tmp_adjust_pth # sort by fu.pth.values 27/11/2023

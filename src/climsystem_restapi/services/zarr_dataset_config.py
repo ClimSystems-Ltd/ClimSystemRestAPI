@@ -3,9 +3,18 @@ from __future__ import annotations
 PROCESSOR_CLASS_MAP = {
     "Mean_Sea_Level_Rise": "SeaLevelRiseProcessor",
     "Extreme_Water_Level": "ExtremeWaterLevelProcessor",
+    "FireRiskVegetationCoverage": "FireRiskVegetationCoverageProcessor",
 }
 
 VARIABLE_PIPELINE_CONFIG = {
+    "Snowfall_Cat": {
+        "required_keys": ["year"],
+        "steps": [
+            {"type": "select", "output": "baseline", "apply_define_baseline": True},
+            {"type": "anomaly", "source": "file", "glob_pattern": "Anomalys*%s*", "data_var": "anomaly", "output": "delta"},
+            {"type": "future", "mode": "add", "clip": [0, 100], "baseline": "baseline", "delta": "delta", "output": "future"},
+        ],
+    },
     "Monthly_Mean_Snowfall": {
         "required_keys": ["pth", "month", "ssp"],
         "expand_pth": True,
@@ -246,5 +255,50 @@ VARIABLE_PIPELINE_CONFIG = {
     "Extreme_Water_Level": {
         "required_keys": ["pth", "ari", "ssp"],
         "steps": [{"type": "special", "processor": "Extreme_Water_Level"}],
+    },
+    "KBDI_Fire_Risk": {
+        "steps": [
+            {"type": "select", "output": "baseline"},
+            {
+                "type": "transform",
+                "processor": "FireRiskVegetationCoverage",
+                "input": "baseline",
+                "output": "future",
+                "landcover_dir": "Global_GLC_FCS30_2020",
+                "min_landcover": 10,
+                "max_landcover": 180,
+                "offset": 0.0015,
+            },
+        ],
+    },
+    "FFDI_Fire_Risk": {
+        "steps": [
+            {"type": "select", "output": "baseline"},
+            {
+                "type": "transform",
+                "processor": "FireRiskVegetationCoverage",
+                "input": "baseline",
+                "output": "future",
+                "landcover_dir": "Global_GLC_FCS30_2020",
+                "min_landcover": 10,
+                "max_landcover": 180,
+                "offset": 0.0015,
+            },
+        ],
+    },
+    "Forest_Fire_Danger_Index": {
+        "steps": [
+            {"type": "select", "output": "baseline"},
+            {
+                "type": "transform",
+                "processor": "FireRiskVegetationCoverage",
+                "input": "baseline",
+                "output": "future",
+                "landcover_dir": "Global_GLC_FCS30_2020",
+                "min_landcover": 10,
+                "max_landcover": 180,
+                "offset": 0.0015,
+            },
+        ],
     },
 }
