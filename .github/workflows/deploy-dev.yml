@@ -26,8 +26,6 @@ on:
         type: choice
         options:
           - dev
-          - qa
-          - prod
 
 permissions:
   contents: read
@@ -416,7 +414,7 @@ jobs:
     with:
       app_dir: report_worker
       image_name: climsystem-report-worker
-      container_app: ${{ (github.event_name == 'workflow_dispatch' && inputs.target_env == 'qa') && 'report-worker-qa' || 'report-worker-dev' }}
+      container_app: report-worker-dev
       resource_kind: job
       target_env: ${{ github.event_name == 'workflow_dispatch' && inputs.target_env || 'dev' }}
       build_image: ${{ needs.detect-changes.outputs.worker-changed == 'true' }}

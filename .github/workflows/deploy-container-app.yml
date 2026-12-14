@@ -66,7 +66,7 @@ env:
   TFSTATE_CONTAINER_NAME: ${{ inputs.container_name }}
   TFSTATE_KEY: ${{ inputs.tfstate_key }}
   ACR_NAME: ${{ inputs.acr_name || 'macquarieacr' }}
-  RESOURCE_GROUP: ${{ inputs.target_env == 'dev' && 'climsys-dashboard-dev' || inputs.target_env == 'qa' && 'climsys-dashboard-qa' || inputs.target_env == 'prod' && 'climsys-dashboard-prod' }}
+  RESOURCE_GROUP: ${{ inputs.target_env == 'dev' && 'climsys-dashboard-dev' }}
   
 jobs:
   build-and-deploy:
@@ -108,7 +108,7 @@ jobs:
           fi
 
           # Fallback: try to read currently deployed container app image
-          RESOURCE_GROUP=${{ inputs.target_env == 'dev' && 'climsys-dashboard-dev' || inputs.target_env == 'qa' && 'climsys-dashboard-qa' || inputs.target_env == 'prod' && 'climsys-dashboard-prod' }}
+          RESOURCE_GROUP=${{ inputs.target_env == 'dev' && 'climsys-dashboard-dev' }}
           if [ "${{ inputs.resource_kind }}" = "job" ]; then
             CURRENT_IMAGE=$(az containerapp job show --name ${{ inputs.container_app }} --resource-group $RESOURCE_GROUP --query "properties.template.containers[0].image" -o tsv 2>/dev/null || true)
           else

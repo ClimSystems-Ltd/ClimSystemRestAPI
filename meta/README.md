@@ -10,4 +10,4 @@
 
 ## 使用说明
 - 仅在资源变更时运行 tf 目录下的 Terraform 脚本
-- build/deploy 时自动更新 dev 环境，成功后自动推进 qa，prod 需手动审批
+- build/deploy 时自动更新 dev 环境（qa、prod 暂未配置）

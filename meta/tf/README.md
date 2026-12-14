@@ -85,7 +85,7 @@ The deploy workflows read these Terraform outputs from the same state:
 - `create_acr`
 - `create_tfstate_resources`
 
-The app deploy workflows support `dev`, `qa`, and `prod` by selecting the matching Terraform state key (`macquarie-dev.tfstate`, `macquarie-qa.tfstate`, `macquarie-prod.tfstate`).
+The deploy workflow supports `dev` only (state key `restapi-dev.tfstate`). qa and prod were removed for now; add a tfvars file and the workflow option back to set one up.
 
 Set `create_shared_resources = false` in env tfvars files when `climsys-dashboard-*`, `macquarieacr`, and `macquarie-acr-rg` already exist. Set `create_tfstate_resources = false` when the backend resource group, storage account, and `tfstate` container already exist.
 
