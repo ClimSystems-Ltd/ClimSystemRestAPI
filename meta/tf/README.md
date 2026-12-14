@@ -29,8 +29,10 @@ terraform init \
   -backend-config="resource_group_name=$rg" \
   -backend-config="storage_account_name=$sa" \
   -backend-config="container_name=tfstate" \
-  -backend-config="key=macquarie-dev.tfstate"
+  -backend-config="key=restapi-dev.tfstate"
 ```
+
+Dev state lives in storage account `stclimsysdev` (resource group `climsys-dashboard-dev`), container `tfstate`, key `restapi-dev.tfstate`.
 
 Or use local state (not recommended for shared CI/CD):
 

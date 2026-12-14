@@ -399,8 +399,8 @@ jobs:
       container_app: restapi-dev
       target_env: ${{ github.event_name == 'workflow_dispatch' && inputs.target_env || 'dev' }}
       build_image: ${{ needs.detect-changes.outputs.restapi-changed == 'true' }}
-      resource_group: "climsys-tf-dev"
-      storage_account: "climsystfstoragedev"
+      resource_group: "climsys-dashboard-dev"
+      storage_account: "stclimsysdev"
       container_name: "tfstate"
       tfstate_key: ${{ format('restapi-{0}.tfstate', github.event_name == 'workflow_dispatch' && inputs.target_env || 'dev') }}
     secrets:
@@ -418,8 +418,8 @@ jobs:
       resource_kind: job
       target_env: ${{ github.event_name == 'workflow_dispatch' && inputs.target_env || 'dev' }}
       build_image: ${{ needs.detect-changes.outputs.worker-changed == 'true' }}
-      resource_group: "climsys-tf-dev"
-      storage_account: "climsystfstoragedev"
+      resource_group: "climsys-dashboard-dev"
+      storage_account: "stclimsysdev"
       container_name: "tfstate"
       tfstate_key: ${{ format('restapi-{0}.tfstate', github.event_name == 'workflow_dispatch' && inputs.target_env || 'dev') }}
     secrets:

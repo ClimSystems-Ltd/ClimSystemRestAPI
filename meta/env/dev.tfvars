@@ -15,8 +15,8 @@ file_storage_container_name = "climsystemdatafiledev"
 
 
 environment_name    = "restapi-app-env-dev"
-tfstate_resource_group = "climsys-tf-dev"
-tfstate_storage_account = "climsystfstoragedev"
+tfstate_resource_group = "climsys-dashboard-dev"
+tfstate_storage_account = "stclimsysdev"
 tfstate_container_name = "tfstate"
 tfstate_key = "restapi-dev.tfstate"
 create_tfstate_resources = false
