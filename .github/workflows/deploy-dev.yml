@@ -31,6 +31,13 @@ on:
 
 permissions:
   contents: read
+  pull-requests: write # "Comment PR with Plan" posts the plan on pull requests
+
+# One deployment per environment at a time: two applies on the same state
+# would fail on the state lock or deploy images out of order.
+concurrency:
+  group: deploy-${{ github.event_name == 'workflow_dispatch' && inputs.target_env || 'dev' }}
+  cancel-in-progress: false
 
 env:
   TF_VERSION: "1.8.0"
@@ -409,7 +416,7 @@ jobs:
     with:
       app_dir: report_worker
       image_name: climsystem-report-worker
-      container_app: ${{ format('report-worker-{0}', github.event_name == 'workflow_dispatch' && inputs.target_env || 'dev') }}
+      container_app: ${{ (github.event_name == 'workflow_dispatch' && inputs.target_env == 'qa') && 'report-worker-qa' || 'report-worker-dev' }}
       resource_kind: job
       target_env: ${{ github.event_name == 'workflow_dispatch' && inputs.target_env || 'dev' }}
       build_image: ${{ needs.detect-changes.outputs.worker-changed == 'true' }}

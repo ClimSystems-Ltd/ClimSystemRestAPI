@@ -31,6 +31,12 @@ on:
 permissions:
   contents: read
 
+# One deployment per environment at a time: two applies on the same state
+# would fail on the state lock or deploy images out of order.
+concurrency:
+  group: deploy-qa
+  cancel-in-progress: false
+
 env:
   TF_VERSION: "1.8.0"
   TARGET_ENV: qa

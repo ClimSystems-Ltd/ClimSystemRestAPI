@@ -127,6 +127,13 @@ resource "azurerm_container_app" "this" {
     }
   }
 
+  # The deploy workflow sets the image (az containerapp update). Without this,
+  # every terraform apply reset the app to the bootstrap hello-world image, and
+  # a deploy without a new build then read "latest" back as the tag to deploy.
+  lifecycle {
+    ignore_changes = [template[0].container[0].image]
+  }
+
   # Important: ensure role assignments and policies are applied before pulling images and initializing containers
   depends_on = [
     azurerm_role_assignment.acr_pull,
