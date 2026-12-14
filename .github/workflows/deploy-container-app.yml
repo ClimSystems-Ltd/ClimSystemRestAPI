@@ -43,6 +43,11 @@ on:
         required: false
         type: boolean
         default: true
+      resource_kind:
+        description: "app (Container App) or job (Container Apps Job)"
+        required: false
+        type: string
+        default: app
   
     secrets:
       AZURE_CREDENTIALS:
@@ -104,7 +109,11 @@ jobs:
 
           # Fallback: try to read currently deployed container app image
           RESOURCE_GROUP=${{ inputs.target_env == 'dev' && 'climsys-dashboard-dev' || inputs.target_env == 'qa' && 'climsys-dashboard-qa' || inputs.target_env == 'prod' && 'climsys-dashboard-prod' }}
-          CURRENT_IMAGE=$(az containerapp show --name ${{ inputs.container_app }} --resource-group $RESOURCE_GROUP --query "properties.template.containers[0].image" -o tsv 2>/dev/null || true)
+          if [ "${{ inputs.resource_kind }}" = "job" ]; then
+            CURRENT_IMAGE=$(az containerapp job show --name ${{ inputs.container_app }} --resource-group $RESOURCE_GROUP --query "properties.template.containers[0].image" -o tsv 2>/dev/null || true)
+          else
+            CURRENT_IMAGE=$(az containerapp show --name ${{ inputs.container_app }} --resource-group $RESOURCE_GROUP --query "properties.template.containers[0].image" -o tsv 2>/dev/null || true)
+          fi
           if [ -n "$CURRENT_IMAGE" ]; then
             IMAGE_TAG=$(echo "$CURRENT_IMAGE" | rev | cut -d':' -f1 | rev)
             if [ -n "$IMAGE_TAG" ]; then
@@ -194,7 +203,13 @@ jobs:
           for i in {1..5}; do
             set +e
 
-            OUTPUT=$(az containerapp update \
+            if [ "${{ inputs.resource_kind }}" = "job" ]; then
+              AZ_TARGET="containerapp job"
+            else
+              AZ_TARGET="containerapp"
+            fi
+
+            OUTPUT=$(az $AZ_TARGET update \
               --name $CONTAINER_APP \
               --resource-group $RESOURCE_GROUP \
               --image $ACR_NAME.azurecr.io/$IMAGE_NAME:$IMAGE_TAG 2>&1)

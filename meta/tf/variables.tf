@@ -66,3 +66,46 @@ variable "backend_container_app_environment_variables" {
   default     = {}
 }
 
+
+# --- Report generation ---
+
+variable "report_container_name" {
+  type    = string
+  default = "reports"
+}
+
+variable "report_queue_name" {
+  type    = string
+  default = "report-jobs"
+}
+
+variable "report_retention_days" {
+  type    = number
+  default = 90
+}
+
+variable "report_worker_job_name" {
+  type    = string
+  default = "report-worker-dev"
+}
+
+variable "report_worker_max_executions" {
+  type    = number
+  default = 4
+}
+
+variable "report_worker_timeout_seconds" {
+  type    = number
+  default = 10800
+}
+
+variable "climate_api_url" {
+  description = "Base URL of the climate data API the worker calls. Empty: this REST API."
+  type        = string
+  default     = ""
+}
+
+variable "climate_api_data_path" {
+  type    = string
+  default = "/api/v1/files/data/read"
+}

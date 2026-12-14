@@ -18,6 +18,19 @@ class Settings(BaseSettings):
     azure_storage_container_name: str = "climsystemdatafiledev"
     api_keys: list[str] = Field(default_factory=list)
 
+    # Report generation (POST /reports). The API stores the job in Blob and
+    # sends it to a Storage Queue; the report worker (Container Apps Job) picks
+    # it up. Leave the connection string empty in Azure: managed identity is
+    # used with the account URLs. It is only for local runs against Azurite.
+    report_storage_account_url: str = ""
+    report_queue_account_url: str = ""
+    report_storage_connection_string: str = ""
+    report_container_name: str = "reports"
+    report_queue_name: str = "report-jobs"
+    report_max_sites: int = 200
+    report_sas_expiry_minutes: int = 15
+    report_user_header: str = "X-User-Id"
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",

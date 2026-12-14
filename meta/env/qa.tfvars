@@ -6,6 +6,7 @@ acr_resource_group  = "macquarie-acr-rg"
 acr_location        = "australiasoutheast"
 keyvault_name       = "restapikv-qa"
 restapi_container_app_name  = "restapi-qa"
+report_worker_job_name      = "report-worker-qa"
 
 environment_name    = "restapi-app-env-qa"
 tfstate_resource_group = "climsys-tf-qa"

@@ -9,6 +9,7 @@ create_acr_resource_group = false
 create_acr = false
 keyvault_name       = "restapikv-dev"
 restapi_container_app_name  = "restapi-dev"
+report_worker_job_name      = "report-worker-dev"
 file_storage_account_name = "climsystemdatadev"
 file_storage_container_name = "climsystemdatafiledev"
 

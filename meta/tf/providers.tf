@@ -2,7 +2,8 @@ terraform {
   required_providers {
     azurerm = {
       source  = "hashicorp/azurerm"
-      version = "~> 3.100.0"
+      # 3.117 adds azurerm_container_app_job (report worker).
+      version = "~> 3.117"
     }
   }
 }

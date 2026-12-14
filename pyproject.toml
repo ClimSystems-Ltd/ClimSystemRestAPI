@@ -15,6 +15,7 @@ dependencies = [
   "sqlalchemy>=2.0.30",
   "alembic>=1.13.0",
   "azure-storage-blob>=12.20.0",
+  "azure-storage-queue>=12.10.0",
   "azure-identity>=1.17.0",
   "fastapi-cprofile>=0.0.2,<0.0.3",
   "geopandas>=1.0.0",

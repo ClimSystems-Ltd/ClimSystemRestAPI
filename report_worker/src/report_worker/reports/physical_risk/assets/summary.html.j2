@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{{ title }}</title>
+<style>{{ css|safe }}
+@page { size: A4 landscape; }
+</style>
+</head>
+<body>
+<span class="site-string">{{ title }}</span>
+<h1>{{ title }}</h1>
+<p class="note">Prepared {{ report_date }} · {{ sites }} site(s) · Baseline {{ baseline }} · *Median (5th, 95th percentile).</p>
+{% for t in tables %}
+<div{% if not loop.first %} class="page"{% endif %}>
+  <div class="caption">{{ t.caption }}</div>
+  <table class="t summary {{ t.kind }}">
+    <thead><tr>{% for h in t.header %}<th>{{ h }}</th>{% endfor %}</tr></thead>
+    <tbody>
+    {% for row in t.rows %}
+      <tr>
+      {% for c in row %}
+        {% if loop.first %}<td class="first">{{ c if c is string else c.text }}</td>
+        {% elif c is not string and c.level %}<td class="lv{{ c.level }}">{{ c.text }}</td>
+        {% else %}<td>{{ c if c is string else c.text }}</td>{% endif %}
+      {% endfor %}
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endfor %}
+</body>
+</html>

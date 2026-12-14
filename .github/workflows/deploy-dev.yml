@@ -7,6 +7,7 @@ on:
       - 'meta/tf/**'
       - 'meta/env/**'
       - 'src/climsystem_restapi/**'
+      - 'report_worker/**'
       - 'tests/**'
       - 'Dockerfile'
       - 'pyproject.toml'
@@ -327,6 +328,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       restapi-changed: ${{ steps.changes.outputs.restapi }}
+      worker-changed: ${{ steps.changes.outputs.worker }}
       meta-changed: ${{ steps.changes.outputs.meta }}
       workflow-changed: ${{ steps.changes.outputs.workflow }}
     steps:
@@ -360,20 +362,24 @@ jobs:
           echo "$CHANGED" > changed.txt
 
           restapi=false
+          worker=false
           meta=false
           workflow=false
           if echo "$CHANGED" | grep -qE '^(src/climsystem_restapi/|tests/|Dockerfile$|pyproject\.toml$)'; then restapi=true; fi
+          if echo "$CHANGED" | grep -qE '^report_worker/'; then worker=true; fi
           if echo "$CHANGED" | grep -qE '^meta/tf/'; then meta=true; fi
           if echo "$CHANGED" | grep -qE '^meta/env/'; then meta=true; fi
           if echo "$CHANGED" | grep -qE '^.github/workflows/'; then workflow=true; fi
 
           if [ -n "${GITHUB_OUTPUT:-}" ]; then
             printf "restapi=%s\n" "$restapi" >> "$GITHUB_OUTPUT"
+            printf "worker=%s\n" "$worker" >> "$GITHUB_OUTPUT"
             printf "meta=%s\n" "$meta" >> "$GITHUB_OUTPUT"
             printf "workflow=%s\n" "$workflow" >> "$GITHUB_OUTPUT"
           else
             echo "GITHUB_OUTPUT not set; fallback to stdout"
             echo "restapi=$restapi"
+            echo "worker=$worker"
             echo "meta=$meta"
             echo "workflow=$workflow"
           fi
@@ -388,6 +394,25 @@ jobs:
       container_app: restapi-dev
       target_env: ${{ github.event_name == 'workflow_dispatch' && inputs.target_env || 'dev' }}
       build_image: ${{ needs.detect-changes.outputs.restapi-changed == 'true' }}
+      resource_group: "climsys-tf-dev"
+      storage_account: "climsystfstoragedev"
+      container_name: "tfstate"
+      tfstate_key: ${{ format('restapi-{0}.tfstate', github.event_name == 'workflow_dispatch' && inputs.target_env || 'dev') }}
+    secrets:
+      AZURE_CREDENTIALS: ${{ secrets.AZURE_CREDENTIALS }}
+
+  # Report worker image -> Container Apps Job (created by Terraform above).
+  deploy-report-worker:
+    needs: [terraform-apply, detect-changes]
+    if: github.event_name != 'pull_request' && (needs.detect-changes.outputs.worker-changed == 'true' || needs.detect-changes.outputs.meta-changed == 'true' || needs.detect-changes.outputs.workflow-changed == 'true')
+    uses: ./.github/workflows/deploy-container-app.yml
+    with:
+      app_dir: report_worker
+      image_name: climsystem-report-worker
+      container_app: ${{ format('report-worker-{0}', github.event_name == 'workflow_dispatch' && inputs.target_env || 'dev') }}
+      resource_kind: job
+      target_env: ${{ github.event_name == 'workflow_dispatch' && inputs.target_env || 'dev' }}
+      build_image: ${{ needs.detect-changes.outputs.worker-changed == 'true' }}
       resource_group: "climsys-tf-dev"
       storage_account: "climsystfstoragedev"
       container_name: "tfstate"

@@ -87,6 +87,10 @@ module "keyvault" {
     "JWT_SECRET" = "example"
     "INVITE_TEMP_PASSWORD_CHARS" = "example"
     "SENDGRID_API_KEY" = "example"
+    # Climate data API key for the report worker. Placeholder only: set the
+    # real value in Key Vault (secret "climate-api-key"); Terraform ignores
+    # later changes to secret values.
+    "CLIMATE_API_KEY" = "example"
   }
 }
 
@@ -113,7 +117,7 @@ module "restapi_container_app" {
     INVITE_TEMP_PASSWORD_CHARS = module.keyvault.secrets["INVITE_TEMP_PASSWORD_CHARS"]
     SENDGRID_API_KEY           = module.keyvault.secrets["SENDGRID_API_KEY"]
   }
-  environment_variables = var.backend_container_app_environment_variables
+  environment_variables = merge(var.backend_container_app_environment_variables, local.report_api_environment_variables)
   azure_storage_account_url = azurerm_storage_account.files.primary_blob_endpoint
   target_port = 8000
   external_enabled = true

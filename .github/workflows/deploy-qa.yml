@@ -14,6 +14,11 @@ on:
         description: Image tag to deploy
         required: true
         type: string
+      worker_image_tag:
+        description: Report worker image tag to deploy (empty = leave the worker as it is)
+        required: false
+        default: ""
+        type: string
   push:
     branches:
       - master
@@ -244,6 +249,25 @@ jobs:
       container_app: restapi-frontend-qa
       target_env: qa
       image_tag: ${{ github.event_name == 'workflow_dispatch' && inputs.image_tag || 'f799aafe2fcb8dc20e130379a1a83f2538a7bb86' }}
+      build_image: false
+      resource_group: climsys-tf-qa
+      storage_account: climsystfstorageqa
+      container_name: tfstate
+      tfstate_key: restapi-qa.tfstate
+    secrets:
+      AZURE_CREDENTIALS: ${{ secrets.AZURE_CREDENTIALS }}
+
+  deploy-report-worker:
+    needs: terraform-apply
+    if: github.event_name == 'workflow_dispatch' && inputs.worker_image_tag != ''
+    uses: ./.github/workflows/deploy-container-app.yml
+    with:
+      app_dir: report_worker
+      image_name: climsystem-report-worker
+      container_app: report-worker-qa
+      resource_kind: job
+      target_env: qa
+      image_tag: ${{ inputs.worker_image_tag }}
       build_image: false
       resource_group: climsys-tf-qa
       storage_account: climsystfstorageqa
