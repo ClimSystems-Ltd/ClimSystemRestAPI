@@ -109,3 +109,9 @@ variable "climate_api_data_path" {
   type    = string
   default = "/api/v1/files/data/read"
 }
+
+variable "climate_api_zarr_paths" {
+  description = "zarr_path list sent to the climate data API (needed by /api/v1/files/data/read). Empty: not sent."
+  type        = list(string)
+  default     = []
+}
