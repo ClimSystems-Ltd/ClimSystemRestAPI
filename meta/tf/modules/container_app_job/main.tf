@@ -21,12 +21,17 @@ resource "azurerm_role_assignment" "acr_pull" {
   principal_id         = azurerm_user_assigned_identity.job_identity.principal_id
 }
 
+# No count: key_vault_id is only known at apply, and count must be known at plan.
 resource "azurerm_key_vault_access_policy" "kv_policy" {
-  count              = var.key_vault_id == "" ? 0 : 1
   key_vault_id       = var.key_vault_id
   tenant_id          = data.azurerm_client_config.current.tenant_id
   object_id          = azurerm_user_assigned_identity.job_identity.principal_id
   secret_permissions = ["Get", "List"]
+}
+
+moved {
+  from = azurerm_key_vault_access_policy.kv_policy[0]
+  to   = azurerm_key_vault_access_policy.kv_policy
 }
 
 resource "azurerm_container_app_job" "this" {

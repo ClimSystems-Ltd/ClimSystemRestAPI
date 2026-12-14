@@ -41,16 +41,6 @@ variable "keyvault_name" {
   type = string
 }
 
-variable "file_storage_account_name" {
-  type    = string
-  default = "climsystemdata"
-}
-
-variable "file_storage_container_name" {
-  type    = string
-  default = "climsystemdata"
-}
-
 variable "restapi_container_app_name" {
   type = string
 }
@@ -68,6 +58,11 @@ variable "backend_container_app_environment_variables" {
 
 
 # --- Report generation ---
+
+variable "report_storage_account_name" {
+  description = "Storage account Terraform creates for the report queue and container (3-24 lowercase letters/digits, globally unique)."
+  type        = string
+}
 
 variable "report_container_name" {
   type    = string
@@ -100,18 +95,18 @@ variable "report_worker_timeout_seconds" {
 }
 
 variable "climate_api_url" {
-  description = "Base URL of the climate data API the worker calls. Empty: this REST API."
+  description = "Base URL of the external climate data API the worker calls."
   type        = string
-  default     = ""
 }
 
 variable "climate_api_data_path" {
-  type    = string
-  default = "/api/v1/files/data/read"
+  description = "Data endpoint path on climate_api_url."
+  type        = string
+  default     = "/api/v1/files/data/read"
 }
 
 variable "climate_api_zarr_paths" {
-  description = "zarr_path list sent to the climate data API (needed by /api/v1/files/data/read). Empty: not sent."
+  description = "zarr_path list sent to the climate data API. Empty: not sent."
   type        = list(string)
   default     = []
 }

@@ -10,12 +10,8 @@ output "acr_login_server" {
   value = module.acr.login_server
 }
 
-output "file_storage_account_name" {
-  value = azurerm_storage_account.files.name
-}
-
-output "file_storage_container_name" {
-  value = azurerm_storage_container.files.name
+output "report_storage_account_name" {
+  value = azurerm_storage_account.reports.name
 }
 
 output "restapi_container_app_name" {

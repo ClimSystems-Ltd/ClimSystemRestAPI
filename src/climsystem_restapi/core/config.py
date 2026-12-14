@@ -14,8 +14,6 @@ class Settings(BaseSettings):
     reload: bool = False
     api_v1_prefix: str = "/api/v1"
     database_url: str = "sqlite:///./climsystem.db"
-    azure_storage_account_url: str = "https://climsystemdatadev.blob.core.windows.net/"
-    azure_storage_container_name: str = "climsystemdatafiledev"
     api_keys: list[str] = Field(default_factory=list)
 
     # Report generation (POST /reports). The API stores the job in Blob and

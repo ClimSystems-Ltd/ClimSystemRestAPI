@@ -4,42 +4,54 @@
 #   web app -> restapi POST /reports -> queue "report-jobs" -> report worker
 #   (Container Apps Job) -> Blob "reports/{user}/{job}/reports.zip"
 #
-# Queue and container live in the existing file storage account. Access is
-# granted per container / queue, so the API keeps read-only access to the
-# climate data.
+# Queue and container live in a storage account of their own (dev:
+# stclimsysreportsmigdev), kept apart from the Terraform state account so the
+# worker's queue connection string reaches report data only. Access is
+# granted per container / queue.
 # =====================================================================
+
+resource "azurerm_storage_account" "reports" {
+  name                     = var.report_storage_account_name
+  resource_group_name      = local.app_resource_group_name
+  location                 = local.app_resource_group_location
+  account_tier             = "Standard"
+  account_replication_type = "LRS"
+
+  allow_nested_items_to_be_public = false
+  min_tls_version                 = "TLS1_2"
+}
 
 locals {
   report_api_environment_variables = {
-    REPORT_STORAGE_ACCOUNT_URL = azurerm_storage_account.files.primary_blob_endpoint
-    REPORT_QUEUE_ACCOUNT_URL   = azurerm_storage_account.files.primary_queue_endpoint
+    REPORT_STORAGE_ACCOUNT_URL = azurerm_storage_account.reports.primary_blob_endpoint
+    REPORT_QUEUE_ACCOUNT_URL   = azurerm_storage_account.reports.primary_queue_endpoint
     REPORT_CONTAINER_NAME      = azurerm_storage_container.reports.name
     REPORT_QUEUE_NAME          = azurerm_storage_queue.report_jobs.name
   }
 
-  # Default: the worker reads climate data from this REST API's data endpoint.
-  climate_api_url = var.climate_api_url != "" ? var.climate_api_url : "https://${module.restapi_container_app.fqdn}"
+  # The worker reads climate data from an external climate data service.
+  climate_api_url = var.climate_api_url
 }
 
 resource "azurerm_storage_container" "reports" {
   name                  = var.report_container_name
-  storage_account_name  = azurerm_storage_account.files.name
+  storage_account_name  = azurerm_storage_account.reports.name
   container_access_type = "private"
 }
 
 resource "azurerm_storage_queue" "report_jobs" {
   name                 = var.report_queue_name
-  storage_account_name = azurerm_storage_account.files.name
+  storage_account_name = azurerm_storage_account.reports.name
 }
 
 resource "azurerm_storage_queue" "report_jobs_poison" {
   name                 = "${var.report_queue_name}-poison"
-  storage_account_name = azurerm_storage_account.files.name
+  storage_account_name = azurerm_storage_account.reports.name
 }
 
 # Reports are kept for report_retention_days, then deleted.
-resource "azurerm_storage_management_policy" "files" {
-  storage_account_id = azurerm_storage_account.files.id
+resource "azurerm_storage_management_policy" "reports" {
+  storage_account_id = azurerm_storage_account.reports.id
 
   rule {
     name    = "delete-old-reports"
@@ -67,7 +79,7 @@ resource "azurerm_role_assignment" "restapi_reports_blob" {
 
 # User delegation key for the SAS download links (an account-level action).
 resource "azurerm_role_assignment" "restapi_blob_delegator" {
-  scope                = azurerm_storage_account.files.id
+  scope                = azurerm_storage_account.reports.id
   role_definition_name = "Storage Blob Delegator"
   principal_id         = module.restapi_container_app.system_principal_id
 }
@@ -93,13 +105,13 @@ module "report_worker_job" {
   memory                       = "2Gi"
   max_executions               = var.report_worker_max_executions
   replica_timeout_in_seconds   = var.report_worker_timeout_seconds
-  queue_account_name           = azurerm_storage_account.files.name
+  queue_account_name           = azurerm_storage_account.reports.name
   queue_name                   = azurerm_storage_queue.report_jobs.name
-  queue_connection_string      = azurerm_storage_account.files.primary_connection_string
+  queue_connection_string      = azurerm_storage_account.reports.primary_connection_string
 
   environment_variables = {
-    REPORT_STORAGE_ACCOUNT_URL = azurerm_storage_account.files.primary_blob_endpoint
-    REPORT_QUEUE_ACCOUNT_URL   = azurerm_storage_account.files.primary_queue_endpoint
+    REPORT_STORAGE_ACCOUNT_URL = azurerm_storage_account.reports.primary_blob_endpoint
+    REPORT_QUEUE_ACCOUNT_URL   = azurerm_storage_account.reports.primary_queue_endpoint
     REPORT_CONTAINER_NAME      = azurerm_storage_container.reports.name
     REPORT_QUEUE_NAME          = azurerm_storage_queue.report_jobs.name
     REPORT_POISON_QUEUE_NAME   = azurerm_storage_queue.report_jobs_poison.name

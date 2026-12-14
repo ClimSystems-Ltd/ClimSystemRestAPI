@@ -10,8 +10,9 @@ create_acr = false
 keyvault_name       = "restapikv-dev"
 restapi_container_app_name  = "restapi-dev"
 report_worker_job_name      = "report-worker-dev"
-file_storage_account_name = "climsystemdatadev"
-file_storage_container_name = "climsystemdatafiledev"
+report_storage_account_name = "stclimsysreportsmigdev"
+# Base URL of the external climate data service the report worker calls.
+climate_api_url = "https://csrd.climsystems.com"
 
 
 environment_name    = "restapi-app-env-dev"

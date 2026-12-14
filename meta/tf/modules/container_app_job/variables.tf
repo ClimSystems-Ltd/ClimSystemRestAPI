@@ -23,9 +23,8 @@ variable "acr_scope" {
 }
 
 variable "key_vault_id" {
-  description = "Key Vault the job reads secrets from. Empty to skip."
+  description = "Key Vault the job reads secrets from."
   type        = string
-  default     = ""
 }
 
 variable "image" {

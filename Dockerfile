@@ -11,28 +11,6 @@ WORKDIR /app
 
 RUN pip install --no-cache-dir --upgrade pip
 
-# Install system packages required to build some scientific packages if wheels
-# are not available on the target platform. This is optional but prevents
-# runtime ModuleNotFoundError when packages like numpy are compiled from source.
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends \
-       build-essential \
-       gcc \
-       gfortran \
-       libopenblas-dev \
-       liblapack-dev \
-         # system libraries required by GDAL/PROJ for rasterio and geospatial libs
-         gdal-bin \
-         libgdal-dev \
-         libproj-dev \
-         proj-bin \
-         proj-data \
-         pkg-config \
-         libgeos-dev \
-         libjpeg-dev \
-         libpng-dev \
-    && rm -rf /var/lib/apt/lists/*
-
 COPY pyproject.toml README.md ./
 COPY src ./src
 

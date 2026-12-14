@@ -37,24 +37,29 @@ sku = "PerGB2018"
 retention_in_days = 30
 }
 
-resource "azurerm_storage_account" "files" {
-  name                     = var.file_storage_account_name
-  resource_group_name      = local.app_resource_group_name
-  location                 = local.app_resource_group_location
-  account_tier             = "Standard"
-  account_replication_type = "LRS"
-
-  allow_nested_items_to_be_public = false
-  min_tls_version                 = "TLS1_2"
+# The files storage account (climsystemdatadev) and its container are no
+# longer managed here. "removed" with destroy = false drops them from state
+# without deleting them or their data in Azure; delete them by hand if needed.
+removed {
+  from = azurerm_storage_account.files
+  lifecycle {
+    destroy = false
+  }
 }
 
-resource "azurerm_storage_container" "files" {
-  name                  = var.file_storage_container_name
-  storage_account_name  = azurerm_storage_account.files.name
-  container_access_type = "private"
+removed {
+  from = azurerm_storage_container.files
+  lifecycle {
+    destroy = false
+  }
 }
 
-
+removed {
+  from = azurerm_role_assignment.restapi_blob_reader
+  lifecycle {
+    destroy = false
+  }
+}
 
 resource "azurerm_container_app_environment" "env" {
   name                = var.environment_name
@@ -118,15 +123,8 @@ module "restapi_container_app" {
     SENDGRID_API_KEY           = module.keyvault.secrets["SENDGRID_API_KEY"]
   }
   environment_variables = merge(var.backend_container_app_environment_variables, local.report_api_environment_variables)
-  azure_storage_account_url = azurerm_storage_account.files.primary_blob_endpoint
   target_port = 8000
   external_enabled = true
   depends_on = [module.keyvault]
-}
-
-resource "azurerm_role_assignment" "restapi_blob_reader" {
-  scope                = azurerm_storage_account.files.id
-  role_definition_name = "Storage Blob Data Reader"
-  principal_id         = module.restapi_container_app.system_principal_id
 }
 
