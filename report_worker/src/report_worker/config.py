@@ -28,17 +28,27 @@ class WorkerSettings(BaseSettings):
     retry_delay_seconds: int = 60
     max_attempts: int = 3
 
-    # Climate data API. The key comes from Key Vault (secret climate-api-key).
+    # ClimateHub climate data API (v3), as called by CSRD_Reporting_System_Website:
+    # POST /api/v3/app for the Data/Score/Change datasets, GET /api/v3/index
+    # for per-site information. The key comes from Key Vault (climate-api-key).
     climate_api_url: str = ""
-    climate_api_data_path: str = "/api/v1/files/data/read"
-    climate_api_index_path: str = ""
+    # No trailing slash: the API redirects "/app/" to "/app" (307), and the
+    # client does not follow redirects.
+    climate_api_data_path: str = "/api/v3/app"
+    climate_api_index_path: str = "/api/v3/index"
     climate_api_key: str = Field(default="", repr=False)
+    # /api/v3/app requires the email of the account the key belongs to.
+    climate_api_email: str = ""
     climate_api_timeout_seconds: int = 300
     climate_api_sites_per_call: int = 50
     climate_api_zarr_path: list[str] = Field(default_factory=list)
     # Local development: read *_Data.nc / *_Score.nc / *_Change.nc from a folder
     # instead of calling the API.
     climate_data_dir: str = ""
+    # Synthetic data instead of the climate API (report_worker.engine.demo, ported
+    # from CSRD_Reporting_System_Website's demo mode). For testing until the
+    # ClimateHub v3 API is reachable from Azure. Reports carry made-up numbers.
+    climate_data_mock: bool = False
 
     # Satellite base maps on the cover (Esri World Imagery tiles).
     report_basemaps: bool = True

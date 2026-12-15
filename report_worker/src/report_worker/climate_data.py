@@ -62,8 +62,22 @@ def _from_dict(payload: dict[str, Any]) -> xr.Dataset:
 
 class ClimateApiClient:
     def __init__(self, settings: WorkerSettings, transport: httpx.BaseTransport | None = None) -> None:
+        if settings.climate_data_mock and transport is None:
+            from report_worker.engine import demo
+
+            logger.warning("CLIMATE_DATA_MOCK is on: reports use synthetic climate data")
+            transport = demo.transport(settings.climate_api_data_path, settings.climate_api_index_path)
+            settings = settings.model_copy(
+                update={
+                    "climate_api_url": settings.climate_api_url or "http://mock-climate-api",
+                    "climate_api_key": settings.climate_api_key or "mock",
+                    "climate_api_email": settings.climate_api_email or "mock@example.com",
+                }
+            )
         if not settings.climate_api_url:
             raise ClimateDataError("CLIMATE_API_URL is not set")
+        if not settings.climate_api_key or not settings.climate_api_email:
+            raise ClimateDataError("CLIMATE_API_KEY and CLIMATE_API_EMAIL must both be set")
         self._settings = settings
         headers = {"Accept": "application/json"}
         if settings.climate_api_key:
@@ -92,9 +106,16 @@ class ClimateApiClient:
             "ari": [ARI],
             "hrs": [HRS],
             "nscore": NSCORE,
+            # Same defaults as CSRD_Reporting_System_Website's /api/v3/app/ requests.
+            "dist_coast": 5,
+            "dist_vegetation": 0.15,
+            "depth": [0],
+            "cat": [],
+            "month": list(range(1, 13)),
         }
-        if self._settings.climate_api_key:
-            payload["key"] = self._settings.climate_api_key
+        # key and email are required by /api/v3/app.
+        payload["key"] = self._settings.climate_api_key
+        payload["email"] = self._settings.climate_api_email
         if self._settings.climate_api_zarr_path:
             payload["zarr_path"] = self._settings.climate_api_zarr_path
         return payload
@@ -158,7 +179,7 @@ class ClimateApiClient:
             score=xr.concat(parts["score"], dim="point"),
             change=xr.concat(parts["change"], dim="point"),
             information={k: v for k, v in information.items() if v},
-            source=self._settings.climate_api_url,
+            source="MOCK synthetic data" if self._settings.climate_data_mock else self._settings.climate_api_url,
         )
 
 

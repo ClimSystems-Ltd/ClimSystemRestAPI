@@ -27,9 +27,18 @@ On an error the message comes back after `RETRY_DELAY_SECONDS`; after
 
 ## Reports
 
-`report_type` selects a generator in `src/report_worker/reports/`. The Physical
-Risk Report is a port of the old `Report_engine.py` (CSRD_CRS_v1.0) without
-Streamlit and without Word: the PDF is written directly from HTML/CSS with
+The engine is laid out like CSRD_Reporting_System_Website's `apps/engine`:
+
+| `src/report_worker/engine/` | |
+|---|---|
+| `report_engine.py` | The report (old `Report_engine.py`): analysis of each site, then the PDFs |
+| `jpkg.py` | Helpers (old `jpkg.py`): section workbook, charts, satellite maps |
+| `demo.py` | Synthetic climate data (old `demo.py`), used when `CLIMATE_DATA_MOCK` is on |
+| `assets/` | HTML templates, styles, images, `Physical_Risk_Report.xlsx` |
+| `__init__.py` | `GENERATORS`: the API's `report_type` -> generator |
+
+The Physical Risk Report is a port of the old `Report_engine.py` (CSRD_CRS_v1.0)
+without Streamlit and without Word: the PDF is written directly from HTML/CSS with
 WeasyPrint. Per-indicator text (description, impacts, adaptation options) still
 comes from `assets/Physical_Risk_Report.xlsx`, one sheet per building type, so
 it can be edited in Excel as before.
@@ -51,13 +60,16 @@ python -m report_worker
 
 | Variable | Default | |
 |---|---|---|
+| REPORT_STORAGE_CONNECTION_STRING | | Set by Terraform (job secret `queue-connection`) |
 | REPORT_STORAGE_ACCOUNT_URL / REPORT_QUEUE_ACCOUNT_URL | | Set by Terraform |
 | REPORT_CONTAINER_NAME / REPORT_QUEUE_NAME | reports / report-jobs | |
 | MANAGED_IDENTITY_CLIENT_ID | | The job's user-assigned identity, set by Terraform |
-| CLIMATE_API_URL | | Base URL of the climate data API |
-| CLIMATE_API_DATA_PATH | /api/v1/files/data/read | |
+| CLIMATE_API_URL | | Base URL of the ClimateHub climate data API (v3) |
+| CLIMATE_API_DATA_PATH | /api/v3/app | Data / Score / Change datasets |
 | CLIMATE_API_KEY | | From Key Vault secret `climate-api-key`; sent as `key` and `X-API-Key` |
-| CLIMATE_API_INDEX_PATH | (off) | Optional per-site information (elevation, climate zone ...) |
+| CLIMATE_API_EMAIL | | Email of the account the key belongs to (required by /api/v3/app) |
+| CLIMATE_API_INDEX_PATH | /api/v3/index | Per-site information (elevation, climate zone ...); empty to skip |
+| CLIMATE_DATA_MOCK | false | Synthetic data (`report_worker.engine.demo`, from the website's demo mode) instead of the API |
 | VISIBILITY_TIMEOUT_SECONDS | 14400 | Must exceed the job's replica timeout |
 | MAX_ATTEMPTS / RETRY_DELAY_SECONDS | 3 / 60 | |
 | REPORT_BASEMAPS | true | Satellite maps on the cover (Esri World Imagery) |

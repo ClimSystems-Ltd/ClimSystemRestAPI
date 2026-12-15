@@ -104,6 +104,9 @@ module "report_worker_job" {
     VISIBILITY_TIMEOUT_SECONDS = tostring(var.report_worker_timeout_seconds + 1800)
     CLIMATE_API_URL            = local.climate_api_url
     CLIMATE_API_DATA_PATH      = var.climate_api_data_path
+    CLIMATE_API_INDEX_PATH     = var.climate_api_index_path
+    CLIMATE_API_EMAIL          = var.climate_api_email
+    CLIMATE_DATA_MOCK          = tostring(var.climate_data_mock)
     CLIMATE_API_ZARR_PATH      = jsonencode(var.climate_api_zarr_paths)
   }
 

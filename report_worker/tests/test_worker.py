@@ -9,8 +9,8 @@ import xarray as xr
 
 from report_worker.climate_data import ClimateApiClient, load_from_dir
 from report_worker.config import WorkerSettings
-from report_worker.reports.physical_risk.analysis import analyse_site, fmt_range, fmt_score
-from report_worker.reports.physical_risk.sections import building_types, section_blocks, section_items
+from report_worker.engine.report_engine import PHYSICAL_RISK_VARIABLES, analyse_site, fmt_range, fmt_score
+from report_worker.engine.jpkg import building_types, section_blocks, section_items
 from report_worker.worker import run_once
 
 DATA = Path(__file__).parent / "data"
@@ -149,7 +149,7 @@ def test_climate_api_client_parses_datasets():
         return httpx.Response(200, json=out)
 
     settings = WorkerSettings(
-        climate_api_url="https://climate.example", climate_api_key="secret", climate_api_sites_per_call=2
+        climate_api_url="https://climate.example", climate_api_key="secret", climate_api_email="reports@example.com", climate_api_sites_per_call=2
     )
     client = ClimateApiClient(settings, transport=httpx.MockTransport(handler))
     sites = make_job(3)["sites"]
@@ -157,6 +157,7 @@ def test_climate_api_client_parses_datasets():
 
     assert seen["key"] == "secret"
     assert seen["body"]["key"] == "secret"
+    assert seen["body"]["email"] == "reports@example.com"
     assert seen["body"]["format"] == "dataset"
     assert list(result.data["point"].values) == [0, 1, 2]
     assert next(iter(result.data["month"].values)) == "Jan"
@@ -203,3 +204,22 @@ def test_sections_and_building_types_match_api():
     kinds = [k for k, _ in blocks]
     assert kinds[0] == "heading"
     assert "data" in kinds and "score" in kinds and "bullets" in kinds
+
+
+def test_mock_climate_api_serves_full_pipeline():
+    """CLIMATE_DATA_MOCK: synthetic /api/v3/app + /api/v3/index, no network."""
+    settings = WorkerSettings(climate_data_mock=True)
+    client = ClimateApiClient(settings)
+    try:
+        sites = make_job(2)["sites"]
+        ssps, years = [126, 245, 585], [2005, 2030, 2050, 2070]
+        result = client.fetch(sites, ssps, years, list(PHYSICAL_RISK_VARIABLES))
+    finally:
+        client.close()
+
+    assert result.source == "MOCK synthetic data"
+    assert list(result.data["point"].values) == [0, 1]
+    assert set(PHYSICAL_RISK_VARIABLES) <= set(result.score.data_vars)
+    assert result.information[0]["Elevation"]["m"] > 0
+    analysis = analyse_site(result.data, result.score, result.change, 0, ssps, years)
+    assert {i.key for i in analysis.indicators} >= {"Cooling_Degree_Days", "Extreme_Precipitation"}

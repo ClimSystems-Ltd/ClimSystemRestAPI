@@ -95,14 +95,32 @@ variable "report_worker_timeout_seconds" {
 }
 
 variable "climate_api_url" {
-  description = "Base URL of the external climate data API the worker calls."
+  description = "Base URL of the ClimateHub climate data API (v3) the worker calls, as CSRD_Reporting_System_Website does."
   type        = string
 }
 
 variable "climate_api_data_path" {
-  description = "Data endpoint path on climate_api_url."
+  description = "Data endpoint (Data / Score / Change datasets) on climate_api_url."
   type        = string
-  default     = "/api/v1/files/data/read"
+  default     = "/api/v3/app"
+}
+
+variable "climate_api_email" {
+  description = "Email of the account the climate-api-key belongs to; /api/v3/app requires it (not needed with climate_data_mock)."
+  type        = string
+  default     = ""
+}
+
+variable "climate_data_mock" {
+  description = "Report worker uses synthetic climate data (no API call), until the ClimateHub v3 API is reachable from Azure."
+  type        = bool
+  default     = false
+}
+
+variable "climate_api_index_path" {
+  description = "Per-site information endpoint (elevation, climate zone ...) on climate_api_url. Empty: skipped."
+  type        = string
+  default     = "/api/v3/index"
 }
 
 variable "climate_api_zarr_paths" {

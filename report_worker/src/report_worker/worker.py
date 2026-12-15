@@ -27,7 +27,7 @@ from typing import Any
 
 from report_worker.climate_data import get_climate_data
 from report_worker.config import WorkerSettings
-from report_worker.reports import GENERATORS
+from report_worker.engine import GENERATORS
 from report_worker.storage import Storage, utcnow
 
 logger = logging.getLogger(__name__)

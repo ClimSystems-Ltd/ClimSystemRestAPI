@@ -5,7 +5,7 @@ A report type defines:
 - ``options``: a model for request-wide options (scenarios, years ...).
 
 The worker has the matching generator for each key in ``REPORT_TYPES``. Adding a
-report type means adding it here and in ``report_worker/src/report_worker/reports``.
+report type means adding it here and in ``report_worker/src/report_worker/engine``.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 # Building types with their own text in the Physical Risk Report section workbook
-# (report_worker/src/report_worker/templates/physical_risk/Physical_Risk_Report.xlsx).
+# (report_worker/src/report_worker/engine/assets/Physical_Risk_Report.xlsx).
 # Excel limits sheet names to 31 characters, so the worker matches on the first 31.
 PHYSICAL_RISK_BUILDING_TYPES: tuple[str, ...] = (
     "store",

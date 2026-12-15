@@ -11,8 +11,15 @@ keyvault_name       = "restapikv-dev"
 restapi_container_app_name  = "restapi-dev"
 report_worker_job_name      = "report-worker-dev"
 report_storage_account_name = "stclimsysreportsmigdev"
-# Base URL of the external climate data service the report worker calls.
-climate_api_url = "https://csrd.climsystems.com"
+# Report worker climate data. The ClimateHub v3 API (/api/v3/app, /api/v3/index)
+# is only on the office network (http://192.168.20.194:9999), not reachable from
+# Azure, so dev uses synthetic data for now. csrd.climsystems.com is a different
+# (order-based) API and does not serve /api/v3/app.
+# TODO: set climate_api_url (Azure-reachable v3 API) and climate_api_email,
+# then turn climate_data_mock off.
+climate_data_mock = true
+climate_api_url   = ""
+climate_api_email = ""
 
 
 environment_name    = "restapi-app-env-dev"
