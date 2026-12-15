@@ -114,16 +114,22 @@ jobs:
           else
             CURRENT_IMAGE=$(az containerapp show --name ${{ inputs.container_app }} --resource-group $RESOURCE_GROUP --query "properties.template.containers[0].image" -o tsv 2>/dev/null || true)
           fi
-          if [ -n "$CURRENT_IMAGE" ]; then
-            IMAGE_TAG=$(echo "$CURRENT_IMAGE" | rev | cut -d':' -f1 | rev)
+          REPO=${{ inputs.image_name }}
+
+          # Reuse the deployed tag only if the image comes from this ACR
+          # repository. Right after Terraform creates the app/job it still runs
+          # the public bootstrap image (e.g. mcr.microsoft.com/...:latest), whose
+          # tag does not exist in our repository.
+          if [[ "$CURRENT_IMAGE" == "$ACR_NAME.azurecr.io/$REPO:"* ]]; then
+            IMAGE_TAG=${CURRENT_IMAGE##*:}
             if [ -n "$IMAGE_TAG" ]; then
               echo "Using currently deployed image tag: $IMAGE_TAG"
               echo "IMAGE_TAG=$IMAGE_TAG" >> $GITHUB_ENV
               exit 0
             fi
+          elif [ -n "$CURRENT_IMAGE" ]; then
+            echo "Deployed image $CURRENT_IMAGE is not from $ACR_NAME.azurecr.io/$REPO; ignoring its tag"
           fi
-
-          REPO=${{ inputs.image_name }}
 
           # Try to get the latest tag from ACR for the repository
           TAG=$(az acr repository show-tags --name $ACR_NAME --repository "$REPO" --orderby time_desc --top 1 -o tsv 2>/dev/null | head -n1 || true)
@@ -133,9 +139,11 @@ jobs:
             exit 0
           fi
 
-          # Final fallback: use commit SHA
-          echo "No existing tag found in ACR or Container App; falling back to commit SHA"
+          # Nothing built yet for this repository: build it now with the commit
+          # SHA as tag, instead of deploying a tag that does not exist.
+          echo "No image in $ACR_NAME.azurecr.io/$REPO yet; building it with tag ${GITHUB_SHA}"
           echo "IMAGE_TAG=${GITHUB_SHA}" >> $GITHUB_ENV
+          echo "BUILD_NEEDED=true" >> $GITHUB_ENV
 
       - name: Setup Terraform
         uses: hashicorp/setup-terraform@v2
@@ -157,7 +165,7 @@ jobs:
           echo "CONTAINER_APP=${{ inputs.container_app }}" >> $GITHUB_ENV
 
       - name: Login to ACR
-        if: ${{ inputs.build_image }}
+        if: ${{ inputs.build_image || env.BUILD_NEEDED == 'true' }}
         run: |
           TOKEN=$(az acr login --name $ACR_NAME --expose-token --output tsv --query accessToken)
           echo $TOKEN | docker login $ACR_NAME.azurecr.io \
@@ -165,7 +173,7 @@ jobs:
             --password-stdin
 
       - name: Build and Push Image
-        if: ${{ inputs.build_image }}
+        if: ${{ inputs.build_image || env.BUILD_NEEDED == 'true' }}
         run: |
           cd ${{ inputs.app_dir }}
 
@@ -182,7 +190,7 @@ jobs:
           docker build --build-arg PROJECT_VERSION=$IMAGE_TAG -t $ACR_NAME.azurecr.io/$IMAGE_NAME:$IMAGE_TAG .
           docker push $ACR_NAME.azurecr.io/$IMAGE_NAME:$IMAGE_TAG
       - name: Cooldown before deploy
-        if: ${{ inputs.build_image }}
+        if: ${{ inputs.build_image || env.BUILD_NEEDED == 'true' }}
         run: sleep 10
 
       - name: Deploy to Azure Container App
