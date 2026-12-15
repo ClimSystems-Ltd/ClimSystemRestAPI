@@ -81,6 +81,15 @@ resource "azurerm_container_app" "this" {
         }
       }
 
+      # Env vars from plain Container App secrets (var.secrets)
+      dynamic "env" {
+        for_each = nonsensitive(toset(keys(var.secrets)))
+        content {
+          name        = env.value
+          secret_name = lower(replace(env.value, "_", "-"))
+        }
+      }
+
       # Dynamically load plain env vars
       dynamic "env" {
         for_each = var.environment_variables
@@ -109,6 +118,16 @@ resource "azurerm_container_app" "this" {
   registry {
     server   = var.acr_login_server
     identity = azurerm_user_assigned_identity.app_identity.id
+  }
+
+  # Plain secrets (values held by the Container App, not Key Vault). Keys are
+  # names, so they are not sensitive; only the values are.
+  dynamic "secret" {
+    for_each = nonsensitive(toset(keys(var.secrets)))
+    content {
+      name  = lower(replace(secret.value, "_", "-"))
+      value = var.secrets[secret.value]
+    }
   }
 
   # Explicitly specify the managed identity used for reading Key Vault secrets

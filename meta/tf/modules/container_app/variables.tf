@@ -35,6 +35,13 @@ variable "image" {
   type = string
 }
 
+variable "secrets" {
+  description = "Env var name => secret value, stored as a Container App secret (not in Key Vault)."
+  type        = map(string)
+  default     = {}
+  sensitive   = true
+}
+
 variable "secrets_from_keyvault" {
   description = "Map of key vault secret names to inject as container env vars (key: env name, value: key vault secret id)"
   type        = map(string)

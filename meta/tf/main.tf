@@ -123,6 +123,10 @@ module "restapi_container_app" {
     SENDGRID_API_KEY           = module.keyvault.secrets["SENDGRID_API_KEY"]
   }
   environment_variables = merge(var.backend_container_app_environment_variables, local.report_api_environment_variables)
+  # Reports account access (job/status blobs, queue, SAS download links).
+  secrets = {
+    REPORT_STORAGE_CONNECTION_STRING = azurerm_storage_account.reports.primary_connection_string
+  }
   target_port = 8000
   external_enabled = true
   depends_on = [module.keyvault]

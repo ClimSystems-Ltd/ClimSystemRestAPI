@@ -18,8 +18,10 @@ class Settings(BaseSettings):
 
     # Report generation (POST /reports). The API stores the job in Blob and
     # sends it to a Storage Queue; the report worker (Container Apps Job) picks
-    # it up. Leave the connection string empty in Azure: managed identity is
-    # used with the account URLs. It is only for local runs against Azurite.
+    # it up. In Azure, Terraform sets the connection string (the deploy
+    # principal may not assign storage data roles); download links are then
+    # signed with the account key. Empty: managed identity with the account
+    # URLs. Also used for local runs against Azurite.
     report_storage_account_url: str = ""
     report_queue_account_url: str = ""
     report_storage_connection_string: str = ""

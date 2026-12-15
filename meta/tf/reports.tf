@@ -70,25 +70,10 @@ resource "azurerm_storage_management_policy" "reports" {
 }
 
 # --- REST API: write job/status blobs, sign download links, send messages ---
-
-resource "azurerm_role_assignment" "restapi_reports_blob" {
-  scope                = azurerm_storage_container.reports.resource_manager_id
-  role_definition_name = "Storage Blob Data Contributor"
-  principal_id         = module.restapi_container_app.system_principal_id
-}
-
-# User delegation key for the SAS download links (an account-level action).
-resource "azurerm_role_assignment" "restapi_blob_delegator" {
-  scope                = azurerm_storage_account.reports.id
-  role_definition_name = "Storage Blob Delegator"
-  principal_id         = module.restapi_container_app.system_principal_id
-}
-
-resource "azurerm_role_assignment" "restapi_queue_sender" {
-  scope                = azurerm_storage_queue.report_jobs.resource_manager_id
-  role_definition_name = "Storage Queue Data Message Sender"
-  principal_id         = module.restapi_container_app.system_principal_id
-}
+# Like the worker, the API uses the account connection string
+# (REPORT_STORAGE_CONNECTION_STRING; download links are signed with the
+# account key), not role assignments: the deploy principal's ABAC condition
+# does not allow assigning the storage data roles.
 
 # --- Report worker ---
 
