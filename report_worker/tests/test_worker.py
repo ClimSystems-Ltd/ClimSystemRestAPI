@@ -9,8 +9,8 @@ import xarray as xr
 
 from report_worker.climate_data import ClimateApiClient, load_from_dir
 from report_worker.config import WorkerSettings
-from report_worker.engine.report_engine import PHYSICAL_RISK_VARIABLES, analyse_site, fmt_range, fmt_score
-from report_worker.engine.jpkg import building_types, section_blocks, section_items
+from report_worker.engine.pdf_jpkg import building_types, section_blocks, section_items
+from report_worker.engine.pdf_report_engine import PHYSICAL_RISK_VARIABLES, analyse_site, fmt_range, fmt_score
 from report_worker.worker import run_once
 
 DATA = Path(__file__).parent / "data"
@@ -260,3 +260,45 @@ def test_word_reports_from_original_engine(tmp_path, monkeypatch):
     assert site_docs[0].name == "SN01_Site_1...Physical_Risk_Report.Store.docx"
     text = "\n".join(p.text for p in docx.Document(str(site_docs[0])).paragraphs)
     assert "%(placeholder." not in text
+
+    # The PDF's numbers (engine/pdf_report_engine.py) must match the Word report's
+    # table for table, cell for cell (headers included).
+    import re
+
+    from docx.table import Table as DocxTable
+    from docx.text.paragraph import Paragraph
+
+    def norm(text):
+        return re.sub(r"\s+", " ", text).strip()
+
+    def word_tables(path):
+        doc, caption, tables = docx.Document(str(path)), "", []
+        for el in doc.element.body.iterchildren():
+            tag = el.tag.split("}")[1]
+            if tag == "p" and norm(Paragraph(el, doc).text).startswith("Table:"):
+                caption = norm(Paragraph(el, doc).text)
+            elif tag == "tbl":
+                rows = [[norm(c.text) for c in r.cells] for r in DocxTable(el, doc).rows]
+                if caption and "Climate Risk Score for the Baseline" not in caption:
+                    tables.append((caption, rows))
+                caption = ""
+        return tables
+
+    def cell(c):
+        return norm(c if isinstance(c, str) else c.text)
+
+    for n, path in enumerate(site_docs):
+        analysis = analyse_site(
+            climate.data, climate.score, climate.change, n, [126, 245, 585], [2005, 2030, 2050, 2070]
+        )
+        pdf_tables = [
+            (t.caption, [[cell(c) for c in t.header], *[[cell(c) for c in r] for r in t.rows]])
+            for ind in analysis.indicators
+            for t in [*ind.tables, *([ind.score_table] if ind.score_table else [])]
+        ]
+        word = word_tables(path)
+        assert len(word) == len(pdf_tables)
+        for (wcap, wrows), (pcap, prows) in zip(word, pdf_tables):
+            assert wcap == pcap
+            # the first column / header cell are labels (e.g. "Year"), compare the rest
+            assert [r[1:] for r in wrows] == [r[1:] for r in prows], wcap

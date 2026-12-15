@@ -1,7 +1,7 @@
 """PDF generator: the Physical Risk Report as PDF files.
 
 One PDF per site plus Summary_Data_Tables.pdf and Summary_Score_Tables.pdf,
-from the analysis in report_engine.py: HTML templates in assets/, rendered
+from the analysis in pdf_report_engine.py: HTML templates in assets/, rendered
 with WeasyPrint.
 """
 
@@ -19,14 +19,14 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 
 from report_worker.climate_data import ClimateData
 from report_worker.config import WorkerSettings
-from report_worker.engine.jpkg import (
+from report_worker.engine.pdf_jpkg import (
     ASSETS,
     render_series,
     satellite_map,
     section_blocks,
     section_items,
 )
-from report_worker.engine.report_engine import (
+from report_worker.engine.pdf_report_engine import (
     REPORT_NAME,
     Indicator,
     SiteAnalysis,

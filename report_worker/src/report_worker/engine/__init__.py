@@ -1,12 +1,16 @@
 """Report engine, laid out like CSRD_Reporting_System_Website's apps/engine:
 
-- report_engine.py   the report's analysis (numbers for each site)
-- pdf_generator.py   the PDF reports (HTML templates + WeasyPrint)
-- docx_generator.py  the Word reports (runs word/)
-- word/              the website's Report_engine.py + jpkg.py, copied as is
-- jpkg.py            helpers for the PDFs: section workbook, charts, satellite maps
-- demo.py            synthetic climate data (CLIMATE_DATA_MOCK)
-- assets/            HTML templates, styles, images, section workbook, Word template
+PDF:
+- pdf_generator.py      the PDF reports (HTML templates + WeasyPrint)
+- pdf_report_engine.py  the PDF report's analysis (numbers for each site)
+- pdf_jpkg.py           helpers for the PDFs: section workbook, charts, satellite maps
+
+Word:
+- docx_generator.py     the Word reports (runs word/)
+- word/                 the website's Report_engine.py + jpkg.py, copied as is
+
+- demo.py               synthetic climate data (CLIMATE_DATA_MOCK)
+- assets/               HTML templates, styles, images, section workbook, Word template
 
 GENERATORS maps the API's report_type to its generator.
 """
@@ -20,7 +24,7 @@ from pathlib import Path
 
 from report_worker.climate_data import ClimateData
 from report_worker.config import WorkerSettings
-from report_worker.engine import docx_generator, pdf_generator, report_engine
+from report_worker.engine import docx_generator, pdf_generator, pdf_report_engine
 
 logger = logging.getLogger(__name__)
 
@@ -49,7 +53,7 @@ class ReportGenerator:
 
 GENERATORS: dict[str, ReportGenerator] = {
     "physical_risk_report": ReportGenerator(
-        required_variables=report_engine.required_variables,
+        required_variables=pdf_report_engine.required_variables,
         generate=generate_physical_risk_report,
     ),
 }

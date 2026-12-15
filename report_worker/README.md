@@ -31,10 +31,10 @@ The engine is laid out like CSRD_Reporting_System_Website's `apps/engine`:
 
 | `src/report_worker/engine/` | |
 |---|---|
-| `report_engine.py` | The analysis (old `Report_engine.py`): the numbers for each site |
+| `pdf_report_engine.py` | The PDF report's analysis (old `Report_engine.py` rewritten): the numbers for each site |
 | `pdf_generator.py` | PDF reports: HTML templates + WeasyPrint |
 | `docx_generator.py` | Word reports: runs `word/` |
-| `jpkg.py` | Helpers (old `jpkg.py`): section workbook, charts, satellite maps |
+| `pdf_jpkg.py` | PDF helpers (old `jpkg.py` rewritten): section workbook, charts, satellite maps |
 | `demo.py` | Synthetic climate data (old `demo.py`), used when `CLIMATE_DATA_MOCK` is on |
 | `word/` | The website's `Report_engine.py` and `jpkg.py`, copied as is (Streamlit removed): the .docx reports |
 | `assets/` | HTML templates, styles, images, `Physical_Risk_Report.xlsx`, `Physical_Risk_Report_template.docx` |

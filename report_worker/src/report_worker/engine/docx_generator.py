@@ -12,7 +12,7 @@ from pathlib import Path
 import xarray as xr
 
 from report_worker.climate_data import ClimateData
-from report_worker.engine.report_engine import REPORT_NAME
+from report_worker.engine.pdf_report_engine import REPORT_NAME  # report name shared with the PDF
 
 
 def word_inputs(job: dict, climate: ClimateData, path: Path):
@@ -60,5 +60,3 @@ def generate(job: dict, climate: ClimateData, work: Path) -> list[Path]:
     if isinstance(result, dict):
         raise RuntimeError(f"Word report engine: {result.get('INFO', result)}")
     return sorted(work.glob("*.docx"))
-
-

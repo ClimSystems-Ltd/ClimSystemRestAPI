@@ -1,8 +1,8 @@
-"""Report engine: the Physical Risk Report (counterpart of the old engine's
-Report_engine.py, CSRD_Climate_Indicators_Analysis).
+"""PDF report engine: the analysis behind the PDF Physical Risk Report (the old
+Report_engine.py rewritten; the Word report runs the original in word/).
 
-The analysis: the numbers for one site. The PDF and Word reports are written
-by pdf_generator.py and docx_generator.py.
+The numbers for one site; pdf_generator.py turns them into the PDF. Its rules
+come from word/jpkg.py and a test checks every table against the Word report.
 
 Every cell is "median (5th, 95th percentile)". Tables show the baseline value
 and, for each future year and scenario, the change from the baseline:
@@ -23,6 +23,7 @@ import numpy as np
 import xarray as xr
 
 from report_worker.climate_data import ARI, HRS, MONTH_ABBR, NSCORE
+from report_worker.engine.word import jpkg as word_rules
 
 logger = logging.getLogger(__name__)
 
@@ -52,27 +53,15 @@ def required_variables(job: dict) -> list[str]:
     return list(PHYSICAL_RISK_VARIABLES)
 
 
-SEASONS = {
-    "DJF": ["Dec", "Jan", "Feb"],
-    "MAM": ["Mar", "Apr", "May"],
-    "JJA": ["Jun", "Jul", "Aug"],
-    "SON": ["Sep", "Oct", "Nov"],
-}
-
+# Calculation rules come from the website engine (word/jpkg.py), so the PDF
+# and the Word report always use the same ones.
+SEASONS = word_rules.season_to_month
 # Monthly indicators whose annual / seasonal value is a sum rather than a mean.
-ACCUMULATE = {"Monthly Mean Precipitation", "Monthly Mean Snowfall", "Monthly Mean Runoff"}
+ACCUMULATE = set(word_rules.accumulate_vns)
 # Indicators whose change is a difference rather than a percentage.
-ANOMALY = {
-    "Monthly Mean Temperature",
-    "Monthly Maximum Temperature",
-    "Monthly Minimum Temperature",
-    "Monthly Relative Humidity",
-}
-
-SHORT_NAMES = {
-    "Maximum Temperature Days Higher 35degC": "Days Tmax > 35°C",
-    "Maximum Temperature Days Higher 40degC": "Days Tmax > 40°C",
-}
+ANOMALY = set(word_rules.anomaly_vns)
+# Short names in chart titles.
+SHORT_NAMES = word_rules.vn_abbr
 
 
 def ssp_label(ssp: int) -> str:
@@ -99,7 +88,9 @@ def fmt_range(p50, p5, p95, digits: int = 2) -> str:
     return f"{text[0]} ({text[1]}, {text[2]})"
 
 
-def fmt_score(p50, p5, p95) -> str:
+def fmt_score(p50, p5, p95, collapse: bool = False) -> str:
+    """Format as "4 (2,5)". collapse: a single number when all three are equal - the Word
+    report does that only in the Baseline column (dropDuplicates_floatString)."""
     vals = [_num(p50), _num(p5), _num(p95)]
     if any(math.isnan(v) for v in vals) or vals[0] <= 0:
         return "-N/A-"
@@ -108,7 +99,7 @@ def fmt_score(p50, p5, p95) -> str:
         return f"{v:.0f}" if float(v).is_integer() else f"{v:.1f}"
 
     text = [one(v) for v in vals]
-    if len(set(text)) == 1:
+    if collapse and len(set(text)) == 1:
         return text[0]
     return f"{text[0]} ({text[1]},{text[2]})"
 
@@ -263,7 +254,7 @@ def analyse_site(
             sc = _select(score[key]).sel(point=point, year=use_years)
             row = []
             base = [float(_pth(sc, p).sel(ssp=use_ssps[0], year=baseline)) for p in PERCENTILES]
-            row.append(_score_cell(base))
+            row.append(_score_cell(base, baseline=True))
             for s in use_ssps:
                 for y in future:
                     vals = [float(_pth(sc, p).sel(ssp=s, year=y)) for p in PERCENTILES]
@@ -288,9 +279,9 @@ def analyse_site(
     )
 
 
-def _score_cell(vals: list[float]) -> Cell:
+def _score_cell(vals: list[float], baseline: bool = False) -> Cell:
     p5, p50, p95 = vals
-    text = fmt_score(p50, p5, p95)
+    text = fmt_score(p50, p5, p95, collapse=baseline)
     level = None if text == "-N/A-" else round(min(max(p50, 1), NSCORE))
     return Cell(text=text, level=level)
 

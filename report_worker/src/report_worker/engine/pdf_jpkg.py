@@ -1,4 +1,5 @@
-"""Helpers for the report engine (counterpart of the old engine's jpkg.py).
+"""Helpers for the PDF report (pdf_report_engine.py / pdf_generator.py); the
+Word report uses the website's own word/jpkg.py.
 
 - Section workbook (Physical_Risk_Report.xlsx): per-indicator report text.
   Each sheet is a building type. Each row is an indicator: its heading, a
@@ -38,7 +39,7 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 
 if TYPE_CHECKING:
-    from report_worker.engine.report_engine import Series
+    from report_worker.engine.pdf_report_engine import Series
 
 logger = logging.getLogger(__name__)
 
