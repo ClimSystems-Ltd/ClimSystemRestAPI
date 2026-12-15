@@ -121,8 +121,13 @@ def _lines(value) -> list[str]:
     return [line.strip() for line in str(value).replace("\r\n", "\n").split("\n") if line.strip()]
 
 
-def section_blocks(indicator: str, items: list[tuple[str, object]] | None) -> list[tuple[str, object]]:
-    """Blocks for one indicator. Without workbook text, a plain data section."""
+def section_blocks(
+    indicator: str, items: list[tuple[str, object]] | None, keep_page_break: bool = False
+) -> list[tuple[str, object]]:
+    """Blocks for one indicator. Without workbook text, a plain data section.
+
+    keep_page_break keeps a trailing page break (site information sections
+    follow each other on the same pages, the Word report breaks after some)."""
     if not items:
         return [("heading", indicator), ("score", None), ("data", None)]
 
@@ -160,8 +165,8 @@ def section_blocks(indicator: str, items: list[tuple[str, object]] | None) -> li
 
     if not any(kind == "heading" for kind, _ in blocks):
         blocks.insert(0, ("heading", indicator))
-    # Drop a trailing page break: sections already start on a new page.
-    while blocks and blocks[-1][0] == "page_break":
+    # Drop a trailing page break: indicator sections already start on a new page.
+    while not keep_page_break and blocks and blocks[-1][0] == "page_break":
         blocks.pop()
     return blocks
 
@@ -211,11 +216,17 @@ def render_series(series: Series, width_in: float = 3.4, height_in: float = 2.3)
             color_index += 1
         pos = x - 0.4 + bar_w * (i + 0.5)
         if series.kind == "change":
-            # floating bar from the 5th to the 95th percentile, line at the median
+            # Box plot of (p5, p50, p95) like the Word report (boxplot, whis=(0, 100)):
+            # whiskers p5..p95, box between the quartiles of the three values.
+            q1, q3 = (p5 + p50) / 2, (p50 + p95) / 2
+            ax.vlines(pos, p5, p95, color="#444", linewidth=0.7, zorder=2)
+            ax.hlines(p5, pos - bar_w * 0.2, pos + bar_w * 0.2, color="#444", linewidth=0.7, zorder=2)
+            ax.hlines(p95, pos - bar_w * 0.2, pos + bar_w * 0.2, color="#444", linewidth=0.7, zorder=2)
             ax.bar(
-                pos, p95 - p5, bottom=p5, width=bar_w * 0.85, color=color, edgecolor="#555", linewidth=0.5, label=label
+                pos, q3 - q1, bottom=q1, width=bar_w * 0.75, color=color, edgecolor="#555", linewidth=0.5,
+                label=label, zorder=3,
             )
-            ax.hlines(p50, pos - bar_w * 0.42, pos + bar_w * 0.42, color="#333", linewidth=1)
+            ax.hlines(p50, pos - bar_w * 0.37, pos + bar_w * 0.37, color="#333", linewidth=0.9, zorder=4)
         else:
             lower = np.clip(p50 - p5, 0, None)
             upper = np.clip(p95 - p50, 0, None)
@@ -231,6 +242,17 @@ def render_series(series: Series, width_in: float = 3.4, height_in: float = 2.3)
     ax.set_axisbelow(True)
     if series.kind == "change":
         ax.axhline(0, color="#777", linewidth=0.6)
+    else:
+        # Like the Word report: zoom in on the values instead of starting at 0.
+        lows, highs = [], []
+        for vals in series.values.values():
+            for p5_, p50_, p95_ in vals.values():
+                lows += [p5_, p50_]
+                highs += [p95_, p50_]
+        lo, hi = np.nanmin(lows) if lows else np.nan, np.nanmax(highs) if highs else np.nan
+        if np.isfinite(lo) and np.isfinite(hi) and hi > lo and lo > 0:
+            pad = (hi - lo) * 0.15
+            ax.set_ylim(max(0, lo - pad), hi + pad)
     ax.legend(
         fontsize=6.5,
         ncol=min(n, 4),

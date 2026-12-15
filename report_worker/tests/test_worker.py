@@ -232,7 +232,7 @@ def test_word_reports_from_original_engine(tmp_path, monkeypatch):
     import docx
     from PIL import Image
 
-    from report_worker.engine import report_engine
+    from report_worker.engine import docx_generator
     from report_worker.engine.word import report_engine as word_engine
 
     def no_tiles(*args, **kwargs):  # the real maps fetch satellite tiles from the web
@@ -251,7 +251,7 @@ def test_word_reports_from_original_engine(tmp_path, monkeypatch):
     finally:
         client.close()
 
-    files = report_engine.generate_word(job, climate, tmp_path / "word")
+    files = docx_generator.generate(job, climate, tmp_path / "word")
 
     names = [f.name for f in files]
     assert "Summary_Data_Tables.docx" in names and "Summary_Score_Tables.docx" in names

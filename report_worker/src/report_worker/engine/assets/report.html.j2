@@ -27,29 +27,30 @@
 </table>
 {%- endmacro %}
 
-<span class="site-string">{{ site.name }} · {{ building_type|title }}</span>
-
+{# Laid out like the Word report (Physical_Risk_Report_template.docx). #}
 <section class="cover">
-  <img class="logo" src="{{ images.logo }}" alt="ClimSystems">
   <h1>Climate-Related Physical Risk Report</h1>
   <div class="type">{{ building_type }}</div>
   {% if maps %}
   <div class="maps">{% for m in maps %}<img src="{{ m }}" alt="Location map">{% endfor %}</div>
   {% endif %}
-  <table class="meta">
-    <tr><td>Address:</td><td>{{ site.name }}</td></tr>
-    <tr><td>Location:</td><td>(Latitude: {{ "%.6f"|format(site.lat) }}, Longitude: {{ "%.6f"|format(site.lon) }})</td></tr>
-    <tr><td>Date report prepared:</td><td>{{ report_date }}</td></tr>
-  </table>
-  <div class="contents">
-    <h3>This report identifies the hazards and risks for the following variables:</h3>
-    <ol>{% for s in sections %}<li>{{ s.title }}</li>{% endfor %}</ol>
+  <div class="label">Location Map <small>(Latitude: {{ "%.6f"|format(site.lat) }}, Longitude: {{ "%.6f"|format(site.lon) }})</small></div>
+  <div class="label">Address:</div>
+  <div class="value">{{ site.name }}</div>
+  <div class="date">Date report prepared: <span>{{ report_date }}</span></div>
+  <div class="footer">
+    <img class="logo" src="{{ images.logo }}" alt="ClimSystems">
+    <div class="address">P.O. Box 638<br>Waikato Mail Centre<br>Hamilton 3204<br>New Zealand<br>+64 (7) 834 2999</div>
   </div>
-  <div class="address">P.O. Box 638 · Waikato Mail Centre · Hamilton 3204 · New Zealand · +64 (7) 834 2999</div>
+</section>
+
+<section class="page contents">
+  <h3>This report identifies the hazards and risks for the following variables:</h3>
+  {% for s in sections %}<p class="item">({{ loop.index }}) {{ s.title }}</p>{% endfor %}
 </section>
 
 <section class="page">
-  <h2>Disclaimer-Limitations</h2>
+  <h2 class="center">Disclaimer-Limitations</h2>
   <p>The Climate-Related Physical Risk Report: {{ building_type }} was prepared by ClimSystems Ltd according to the variables chosen by you, the Recipient of this report. The data and methods presented in this report represent ClimSystems' professional judgment based on information made available by the recipient of this report and are true and correct to the best of ClimSystems' knowledge as of the date of the report's development.</p>
   <p>ClimSystems does not independently verify the information provided during the development of this report. While ClimSystems have no reason to doubt the outputs of the information provided, however, the report is limited by the data applied in generating the report.</p>
   <p>ClimSystems takes great care to ensure the climate information in this report is as correct and accurate as possible. The climate information provided is subject to the uncertainties of scientific and technical research; it may not be accurate, current or complete; be subject to change without notice and is not a substitute for independent professional advice. Users should obtain any appropriate professional advice relevant to their particular circumstances. ClimSystems does not guarantee the information provided and accepts no legal liability whatsoever arising from, or connected to, the use of any material contained therein.</p>
@@ -58,7 +59,10 @@
   <p>To the extent permitted by law, ClimSystems makes no representation or warranty (expressed or implied) as to the merchantability or performance of the data, about the fitness of the data for the permitted use, or that the data does not infringe the intellectual property rights or any other right of any person. The recipient indemnifies and releases ClimSystems against all claims, demands, suits, liability, loss, or expenses arising directly or indirectly from the recipient's use of the data or any breach of this agreement by the recipient. This report does not purport to give legal advice. Qualified legal advisors can only give this advice.</p>
   <p>This data has been prepared exclusively for the recipient of this report for the location the recipient identified and may not be relied upon by any other person or entity without ClimSystems' express written permission.</p>
 
-  <h2 style="margin-top:6mm">Overview</h2>
+</section>
+
+<section class="page">
+  <h2 class="center">Overview</h2>
   <p>The physical climate risk report includes environmental, chronic and acute climatic variables. A site is characterised by its climatic zone, its earthquake risk and, if located at or near a marine shoreline, the potential risk posed by tsunamis. Finally, depending on a site's location, the risk posed by tropical cyclones is assessed. These factors are presented for historical risk and do not include an assessment of future changes in frequency posed by climate change. If a site is in a cyclone zone, future extreme rainfall and wind risks are presented elsewhere in the report.</p>
   <p>The climate variables presented have been chosen in consultation with the client. They are a mix of chronic, known as slow-onset risks, and acute or extreme events. The chronic risks include monthly changes in temperature, precipitation and relative humidity. These variables expose seasonal changes and the climate signal or direction in terms of shifts in monthly precipitation and temperatures over the chosen time slices and changes from the baseline ({{ analysis.baseline }}) defined in the Intergovernmental Panel on Climate Change (IPCC) Sixth Assessment Report. The future time slices for projecting changes are {{ analysis.future_years|join(", ") }}.</p>
   <p>The future climate change scenarios are collectively known as the "Shared Socioeconomic Pathways" (SSPs). These SSPs are essential inputs for the latest climate models fed into the IPCC Sixth Assessment Report. This report applies {{ scenario_labels|join(", ") }}. Results are shown for the ensemble model median and the 5th and 95th percentiles as recommended by the IPCC when applying climate scenarios in risk assessments (see figure below).</p>
@@ -66,28 +70,24 @@
   <p>Numerical and colour coded physical climate risk scores are presented for each chronic and acute variable. A ten colour scale runs from green (low) to red (high risk). The numerical scores are also included with the colour bars as shown below.</p>
   <img class="figure" src="{{ images.score_scale }}" alt="Score scale">
   <p class="note">*The median (50th percentile) of the ESM projections is shown first, with the 5th and 95th percentile ranges provided in brackets.</p>
-  <p class="note">We refer you to the following website for additional information on data and methods applied and the underlying approaches to climate data development: https://climateinsights.global/faq</p>
-  <p class="note">Copyright © {{ report_year }}. All rights reserved. The information presented in this report is not to be copied, emailed, posted online to other sites, or redistributed by the recipient without permission from ClimSystems Ltd.</p>
+  <p>We refer you to the following website for additional information on data and methods applied and the underlying approaches to climate data development:</p>
+  <p><a href="https://climateinsights.global/faq">https://climateinsights.global/faq</a></p>
+  <p>Copyright © {{ report_year }}. All rights reserved. The information presented in this report is not to be copied, emailed, posted online to other sites, or redistributed by the recipient without permission from ClimSystems Ltd.</p>
 </section>
 
-{% if index_sections %}
 <section class="page">
-  <h2>Site Information</h2>
   {% for s in index_sections %}
     {% for kind, value in s.blocks %}
       {% if kind == "heading" %}<h3>{{ value }}</h3>
-      {% elif kind == "index" %}{% for line in s.lines %}<p class="info-line">{{ line }}</p>{% endfor %}
+      {% elif kind == "index" %}<div class="info">{% for line in s.lines %}<p class="info-line">{{ line }}</p>{% endfor %}</div>
       {% elif kind == "paragraph" %}<p>{{ value }}</p>
       {% elif kind == "label" %}<div class="label">{{ value }}</div>
       {% elif kind == "bullets" %}<ul class="bullets">{% for b in value %}<li>{{ b }}</li>{% endfor %}</ul>
+      {% elif kind == "page_break" %}<div style="page-break-after: always"></div>
       {% endif %}
     {% endfor %}
   {% endfor %}
-</section>
-{% endif %}
-
-<section class="page">
-  <h2>Climate Risk Score Summary</h2>
+  <h3>Climate Risk Score Summary</h3>
   {{ render_table(score_summary) }}
 </section>
 

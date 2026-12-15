@@ -31,21 +31,24 @@ The engine is laid out like CSRD_Reporting_System_Website's `apps/engine`:
 
 | `src/report_worker/engine/` | |
 |---|---|
-| `report_engine.py` | The report (old `Report_engine.py`): analysis of each site, then the PDFs; then runs `word/` |
+| `report_engine.py` | The analysis (old `Report_engine.py`): the numbers for each site |
+| `pdf_generator.py` | PDF reports: HTML templates + WeasyPrint |
+| `docx_generator.py` | Word reports: runs `word/` |
 | `jpkg.py` | Helpers (old `jpkg.py`): section workbook, charts, satellite maps |
 | `demo.py` | Synthetic climate data (old `demo.py`), used when `CLIMATE_DATA_MOCK` is on |
 | `word/` | The website's `Report_engine.py` and `jpkg.py`, copied as is (Streamlit removed): the .docx reports |
 | `assets/` | HTML templates, styles, images, `Physical_Risk_Report.xlsx`, `Physical_Risk_Report_template.docx` |
-| `__init__.py` | `GENERATORS`: the API's `report_type` -> generator |
+| `__init__.py` | `GENERATORS`: the API's `report_type` -> generator (PDFs, then Word) |
 
 The Physical Risk Report is a port of the old `Report_engine.py` (CSRD_CRS_v1.0)
 without Streamlit and without Word: the PDF is written directly from HTML/CSS with
-WeasyPrint. Per-indicator text (description, impacts, adaptation options) still
+WeasyPrint, styled after the Word template (`assets/style.css`: same cover, page
+order, headings, table colours and "Page | N" footer). Per-indicator text (description, impacts, adaptation options) still
 comes from `assets/Physical_Risk_Report.xlsx`, one sheet per building type, so
 it can be edited in Excel as before.
 
 The Word reports come from the website's own engine, unchanged, in `engine/word/`.
-`generate_word()` writes what the website gave it (`Physical_Risk_Report_Data.nc`,
+`docx_generator.generate()` writes what the website gave it (`Physical_Risk_Report_Data.nc`,
 `_Score.nc`, `_Change.nc` with the `Information` attribute, and a site table with
 Latitude, Longitude, Address, Report type), calls
 `report_engine('Physical_Risk_Report', ...)`, and adds the `SN..docx` and
