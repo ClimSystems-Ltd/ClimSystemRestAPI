@@ -75,7 +75,7 @@ def message(job, dequeue_count=1):
 
 @pytest.fixture
 def settings(tmp_path):
-    return WorkerSettings(climate_data_dir=str(DATA), report_basemaps=False, work_dir=str(tmp_path))
+    return WorkerSettings(climate_data_dir=str(DATA), report_basemaps=False, report_word=False, work_dir=str(tmp_path))
 
 
 def test_worker_generates_zip_and_marks_success(settings):
@@ -223,3 +223,40 @@ def test_mock_climate_api_serves_full_pipeline():
     assert result.information[0]["Elevation"]["m"] > 0
     analysis = analyse_site(result.data, result.score, result.change, 0, ssps, years)
     assert {i.key for i in analysis.indicators} >= {"Cooling_Degree_Days", "Extreme_Precipitation"}
+
+
+def test_word_reports_from_original_engine(tmp_path, monkeypatch):
+    """engine/word: the website's Report_engine.py builds the .docx reports."""
+    import io
+
+    import docx
+    from PIL import Image
+
+    from report_worker.engine import report_engine
+    from report_worker.engine.word import report_engine as word_engine
+
+    def no_tiles(*args, **kwargs):  # the real maps fetch satellite tiles from the web
+        buf = io.BytesIO()
+        Image.new("RGB", (20, 14), "grey").save(buf, format="PNG")
+        buf.seek(0)
+        return buf
+
+    monkeypatch.setattr(word_engine, "add_geomap_to_doc_2", no_tiles)
+
+    settings = WorkerSettings(climate_data_mock=True)
+    job = make_job(2)
+    client = ClimateApiClient(settings)
+    try:
+        climate = client.fetch(job["sites"], [126, 245, 585], [2005, 2030, 2050, 2070], list(PHYSICAL_RISK_VARIABLES))
+    finally:
+        client.close()
+
+    files = report_engine.generate_word(job, climate, tmp_path / "word")
+
+    names = [f.name for f in files]
+    assert "Summary_Data_Tables.docx" in names and "Summary_Score_Tables.docx" in names
+    site_docs = [f for f in files if f.name.startswith("SN")]
+    assert len(site_docs) == 2
+    assert site_docs[0].name == "SN01_Site_1...Physical_Risk_Report.Store.docx"
+    text = "\n".join(p.text for p in docx.Document(str(site_docs[0])).paragraphs)
+    assert "%(placeholder." not in text

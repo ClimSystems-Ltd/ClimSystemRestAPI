@@ -18,7 +18,7 @@ web app -> REST API (validate, store job, send message) -> Storage Queue "report
    climate data API (`CLIMATE_API_URL` + `CLIMATE_API_DATA_PATH`, key from Key
    Vault secret `climate-api-key`), builds one PDF per site plus
    `Summary_Data_Tables.pdf` and `Summary_Score_Tables.pdf`, updating
-   `progress` after each site.
+   `progress` after each site, then the same reports as Word files (.docx).
 4. Uploads `reports.zip`, marks the job `succeeded`, deletes the message.
 
 On an error the message comes back after `RETRY_DELAY_SECONDS`; after
@@ -31,10 +31,11 @@ The engine is laid out like CSRD_Reporting_System_Website's `apps/engine`:
 
 | `src/report_worker/engine/` | |
 |---|---|
-| `report_engine.py` | The report (old `Report_engine.py`): analysis of each site, then the PDFs |
+| `report_engine.py` | The report (old `Report_engine.py`): analysis of each site, then the PDFs; then runs `word/` |
 | `jpkg.py` | Helpers (old `jpkg.py`): section workbook, charts, satellite maps |
 | `demo.py` | Synthetic climate data (old `demo.py`), used when `CLIMATE_DATA_MOCK` is on |
-| `assets/` | HTML templates, styles, images, `Physical_Risk_Report.xlsx` |
+| `word/` | The website's `Report_engine.py` and `jpkg.py`, copied as is (Streamlit removed): the .docx reports |
+| `assets/` | HTML templates, styles, images, `Physical_Risk_Report.xlsx`, `Physical_Risk_Report_template.docx` |
 | `__init__.py` | `GENERATORS`: the API's `report_type` -> generator |
 
 The Physical Risk Report is a port of the old `Report_engine.py` (CSRD_CRS_v1.0)
@@ -42,6 +43,15 @@ without Streamlit and without Word: the PDF is written directly from HTML/CSS wi
 WeasyPrint. Per-indicator text (description, impacts, adaptation options) still
 comes from `assets/Physical_Risk_Report.xlsx`, one sheet per building type, so
 it can be edited in Excel as before.
+
+The Word reports come from the website's own engine, unchanged, in `engine/word/`.
+`generate_word()` writes what the website gave it (`Physical_Risk_Report_Data.nc`,
+`_Score.nc`, `_Change.nc` with the `Information` attribute, and a site table with
+Latitude, Longitude, Address, Report type), calls
+`report_engine('Physical_Risk_Report', ...)`, and adds the `SN..docx` and
+`Summary_*.docx` files it saves to the zip. Its maps fetch satellite tiles with
+cartopy. The country lookup is skipped (no countries shapefile), so the country is
+Unknown.
 
 ## Local run
 
@@ -73,3 +83,4 @@ python -m report_worker
 | VISIBILITY_TIMEOUT_SECONDS | 14400 | Must exceed the job's replica timeout |
 | MAX_ATTEMPTS / RETRY_DELAY_SECONDS | 3 / 60 | |
 | REPORT_BASEMAPS | true | Satellite maps on the cover (Esri World Imagery) |
+| REPORT_WORD | true | Also build the Word (.docx) reports with the website engine |

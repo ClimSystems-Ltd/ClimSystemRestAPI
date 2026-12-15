@@ -6,7 +6,8 @@ The Container Apps Job starts an execution for each message on the queue
 1. receives a message and hides it for VISIBILITY_TIMEOUT_SECONDS;
 2. skips it if the job already succeeded (a redelivered message);
 3. marks the job running, fetches climate data, writes one PDF per site and
-   the summary PDFs, zips them to {user_id}/{job_id}/reports.zip;
+   the summary PDFs, then the Word (.docx) versions, zips them to
+   {user_id}/{job_id}/reports.zip;
 4. marks the job succeeded and deletes the message.
 
 On an error the message is made visible again after RETRY_DELAY_SECONDS; after

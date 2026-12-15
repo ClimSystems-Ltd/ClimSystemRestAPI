@@ -52,6 +52,8 @@ class WorkerSettings(BaseSettings):
 
     # Satellite base maps on the cover (Esri World Imagery tiles).
     report_basemaps: bool = True
+    # Word (.docx) reports from the original website engine (engine/word/).
+    report_word: bool = True
     work_dir: str = "/tmp/report-worker"
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
