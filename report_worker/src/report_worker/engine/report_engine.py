@@ -140,18 +140,30 @@ class Series:
 
 
 @dataclass
+class DataGroup:
+    """One table, its charts and the figure caption, in the Word report's order."""
+
+    table: Table
+    charts: list[Series] = field(default_factory=list)
+    caption: str = ""
+
+
+@dataclass
 class Indicator:
     key: str
     name: str
     units: str
     change_units: str
     monthly: bool
-    tables: list[Table] = field(default_factory=list)
-    charts: list[Series] = field(default_factory=list)
-    chart_caption: str = ""
+    # Annual indicators: one group. Monthly ones: annual, seasonal, monthly.
+    groups: list[DataGroup] = field(default_factory=list)
     score_table: Table | None = None
     score_row: list[Cell] = field(default_factory=list)
     summary_row: list[str] = field(default_factory=list)
+
+    @property
+    def tables(self) -> list[Table]:
+        return [g.table for g in self.groups]
 
 
 @dataclass
@@ -288,44 +300,58 @@ def _triple(da: xr.DataArray, **sel) -> tuple[float, float, float]:
 
 
 def _annual(ind: Indicator, da, ch, ssps, baseline, future, short) -> None:
-    header = ["Year", *[ssp_label(s) for s in ssps]]
-    base = _triple(da, ssp=ssps[0], year=baseline)
-    # The baseline under every scenario, as the Word report shows it.
-    rows: list[list[Cell | str]] = [
-        ["Baseline", *[Cell(fmt_range(*_reorder(_triple(da, ssp=s, year=baseline)))) for s in ssps]]
-    ]
-    summary = [fmt_range(base[1], base[0], base[2])]
-    for y in future:
-        row: list[Cell | str] = [str(y)]
-        for s in ssps:
-            c = _triple(ch, ssp=s, year=y) if ch is not None else (math.nan,) * 3
-            row.append(Cell(fmt_range(c[1], c[0], c[2])))
-        rows.append(row)
-    for s in ssps:
-        for y in future:
-            c = _triple(ch, ssp=s, year=y) if ch is not None else (math.nan,) * 3
-            summary.append(fmt_range(c[1], c[0], c[2]))
-    ind.summary_row = summary
-    ind.tables.append(
-        Table(
-            caption=f"Table: {ind.name} Baseline ({ind.units}) and Future Changes ({ind.change_units})",
-            header=header,
-            rows=rows,
-        )
+    table, summary = _year_table(
+        f"Table: {ind.name} Baseline ({ind.units}) and Future Changes ({ind.change_units})",
+        ssps,
+        future,
+        base=lambda s: _triple(da, ssp=s, year=baseline),
+        change=lambda s, y: _triple(ch, ssp=s, year=y) if ch is not None else (math.nan,) * 3,
     )
-    groups = [str(baseline), *[str(y) for y in future]]
-    projections = {ssp_label(s): {str(y): _triple(da, ssp=s, year=y) for y in [baseline, *future]} for s in ssps}
+    ind.summary_row = summary
+    projections = {
+        ssp_label(s): {
+            ("Baseline" if y == baseline else str(y)): _triple(da, ssp=s, year=y) for y in [baseline, *future]
+        }
+        for s in ssps
+    }
     changes = (
         {ssp_label(s): {str(y): _triple(ch, ssp=s, year=y) for y in future} for s in ssps} if ch is not None else {}
     )
-    ind.charts.append(Series(f"{short} Projections", "Years", f"{short} ({ind.units})", groups, projections))
-    if changes:
-        ind.charts.append(
-            Series(f"{short} Changes", "Years", f"Changes ({ind.change_units})", groups[1:], changes, kind="change")
+    ind.groups.append(
+        DataGroup(
+            table,
+            _chart_pair(
+                short, "Years", ind.units, ind.change_units, ["Baseline", *map(str, future)], projections, changes
+            ),
+            f"Figure: {ind.name} Baseline, Projections ({ind.units}) and Future Changes ({ind.change_units}).",
         )
-    ind.chart_caption = (
-        f"Figure: {ind.name} Baseline, Projections ({ind.units}) and Future Changes ({ind.change_units})."
     )
+
+
+def _year_table(caption, ssps, future, base, change) -> tuple[Table, list[str]]:
+    """Rows Baseline + future years, a column per scenario (the Word report's
+    annual table). Also returns the summary row: baseline, then every
+    scenario x year change."""
+    header = ["Year", *[ssp_label(s) for s in ssps]]
+    rows: list[list[Cell | str]] = [["Baseline", *[Cell(fmt_range(*_reorder(base(s)))) for s in ssps]]]
+    for y in future:
+        rows.append([str(y), *[Cell(fmt_range(*_reorder(change(s, y)))) for s in ssps]])
+    summary = [fmt_range(*_reorder(base(ssps[0])))]
+    summary += [fmt_range(*_reorder(change(s, y))) for s in ssps for y in future]
+    return Table(caption=caption, header=header, rows=rows), summary
+
+
+def _chart_pair(short, xlabel, units, change_units, groups, projections, changes, suffix="") -> list[Series]:
+    """Projections (bars) and Changes (box plots), side by side in the report."""
+    charts = [Series(f"{short} Projections{suffix}", xlabel, f"{short} ({units})", groups, projections)]
+    if changes:
+        change_groups = [g for g in groups if g != "Baseline"] if xlabel == "Years" else groups
+        charts.append(
+            Series(
+                f"{short} Changes{suffix}", xlabel, f"Changes ({change_units})", change_groups, changes, kind="change"
+            )
+        )
+    return charts
 
 
 def _reorder(t: tuple[float, float, float]) -> tuple[float, float, float]:
@@ -346,80 +372,117 @@ def _change(future: float, base: float, anomaly: bool) -> float:
 
 
 def _monthly(ind: Indicator, da, ch, ssps, baseline, future, short) -> None:
+    """Annual, seasonal and monthly groups, as in the Word report: each a table,
+    then for the seasonal and monthly ones a Projections / Changes chart pair
+    per future year."""
     accumulate = ind.name in ACCUMULATE
     anomaly = ind.name in ANOMALY
     period_units = ind.units if anomaly else "%"
     months = [m for m in MONTH_ABBR if m in [str(v) for v in da["month"].values]]
+    annual_name = ind.name.replace("Monthly", "Annual")
+    seasonal_name = ind.name.replace("Monthly", "Seasonal")
 
     def period_value(ssp, year, pth, members) -> float:
         vals = _pth(da, pth).sel(ssp=ssp, year=year, month=members).values
         return _aggregate(vals, accumulate)
 
-    def period_table(title_name: str, label: str, periods: dict[str, list[str]]) -> tuple[Table, list[str]]:
-        header = [label, "Baseline", *[f"{ssp_label(s)} {y}" for s in ssps for y in future]]
-        rows: list[list[Cell | str]] = []
-        first_row: list[str] = []
-        for pname, members in periods.items():
-            base = [period_value(ssps[0], baseline, p, members) for p in PERCENTILES]
-            row: list[Cell | str] = [pname, Cell(fmt_range(base[1], base[0], base[2]))]
-            texts = [fmt_range(base[1], base[0], base[2])]
-            for s in ssps:
-                for y in future:
-                    c = [
-                        _change(period_value(s, y, p, members), period_value(s, baseline, p, members), anomaly)
-                        for p in PERCENTILES
-                    ]
-                    cell = fmt_range(c[1], c[0], c[2])
-                    row.append(Cell(cell))
-                    texts.append(cell)
-            rows.append(row)
-            if not first_row:
-                first_row = texts
-        caption = f"Table: {title_name} Baseline ({ind.units}) and Future Changes ({period_units})"
-        return Table(caption=caption, header=header, rows=rows), first_row
+    def period_triple(ssp, year, members) -> tuple[float, float, float]:
+        return tuple(period_value(ssp, year, p, members) for p in PERCENTILES)
 
-    annual_name = ind.name.replace("Monthly", "Annual")
-    annual, summary = period_table(annual_name, "Period", {"Annual": months})
-    seasonal, _ = period_table(ind.name.replace("Monthly", "Seasonal"), "Season", SEASONS)
-    ind.tables += [annual, seasonal]
-    ind.summary_row = summary
-
-    # Monthly changes come from the Change dataset, as in the old engine.
-    if ch is not None:
-        header = ["Month", "Baseline", *[f"{ssp_label(s)} {y}" for s in ssps for y in future]]
-        rows: list[list[Cell | str]] = []
-        for m in months:
-            base = _triple(da, ssp=ssps[0], year=baseline, month=m)
-            row: list[Cell | str] = [m, Cell(fmt_range(base[1], base[0], base[2]))]
-            for s in ssps:
-                for y in future:
-                    c = _triple(ch, ssp=s, year=y, month=m)
-                    row.append(Cell(fmt_range(c[1], c[0], c[2])))
-            rows.append(row)
-        ind.tables.append(
-            Table(
-                caption=f"Table: {ind.name} Baseline ({ind.units}) and Future Changes ({ind.change_units})",
-                header=header,
-                rows=rows,
-            )
+    def period_change(ssp, year, members) -> tuple[float, float, float]:
+        return tuple(
+            _change(period_value(ssp, year, p, members), period_value(ssp, baseline, p, members), anomaly)
+            for p in PERCENTILES
         )
 
-    annual_values = {
-        ssp_label(s): {str(y): tuple(period_value(s, y, p, months) for p in PERCENTILES) for y in [baseline, *future]}
+    def wide_table(caption, label, names, base, change) -> Table:
+        """A row per season / month: baseline, then every scenario x year."""
+        header = [label, "Baseline", *[f"{ssp_label(s)} - {y}" for s in ssps for y in future]]
+        rows = [
+            [
+                n,
+                Cell(fmt_range(*_reorder(base(n)))),
+                *[Cell(fmt_range(*_reorder(change(s, y, n)))) for s in ssps for y in future],
+            ]
+            for n in names
+        ]
+        return Table(caption=caption, header=header, rows=rows)
+
+    def per_year_charts(xlabel, names, base, value, change, change_units) -> list[Series]:
+        charts: list[Series] = []
+        for y in future:
+            projections = {"Baseline": {n: base(n) for n in names}}
+            projections.update({ssp_label(s): {n: value(s, y, n) for n in names} for s in ssps})
+            changes = {ssp_label(s): {n: change(s, y, n) for n in names} for s in ssps} if change else {}
+            charts += _chart_pair(short, xlabel, ind.units, change_units, names, projections, changes, f" {y}")
+        return charts
+
+    # 1. Annual: the year x scenario table and one chart pair.
+    table, summary = _year_table(
+        f"Table: {annual_name} Baseline ({ind.units}) and Future Changes ({period_units})",
+        ssps,
+        future,
+        base=lambda s: period_triple(s, baseline, months),
+        change=lambda s, y: period_change(s, y, months),
+    )
+    ind.summary_row = summary
+    projections = {
+        ssp_label(s): {
+            ("Baseline" if y == baseline else str(y)): period_triple(s, y, months) for y in [baseline, *future]
+        }
         for s in ssps
     }
-    ind.charts.append(
-        Series(
-            f"{SHORT_NAMES.get(annual_name, annual_name)} Projections",
-            "Years",
-            f"{annual_name} ({ind.units})",
-            [str(baseline), *[str(y) for y in future]],
-            annual_values,
+    changes = {ssp_label(s): {str(y): period_change(s, y, months) for y in future} for s in ssps}
+    ind.groups.append(
+        DataGroup(
+            table,
+            _chart_pair(short, "Years", ind.units, period_units, ["Baseline", *map(str, future)], projections, changes),
+            f"Figure: {annual_name} Baseline, Projections ({ind.units}) and Future Changes ({period_units}).",
         )
     )
-    for y in future:
-        values = {"Baseline": {m: _triple(da, ssp=ssps[0], year=baseline, month=m) for m in months}}
-        for s in ssps:
-            values[ssp_label(s)] = {m: _triple(da, ssp=s, year=y, month=m) for m in months}
-        ind.charts.append(Series(f"{short} Projections {y}", "Months", f"{short} ({ind.units})", months, values))
-    ind.chart_caption = f"Figure: {ind.name} Baseline, Projections ({ind.units}) and Future Changes ({period_units})."
+
+    # 2. Seasonal.
+    seasons = list(SEASONS)
+    ind.groups.append(
+        DataGroup(
+            wide_table(
+                f"Table: {seasonal_name} Baseline ({ind.units}) and Future Changes ({period_units})",
+                "Season",
+                seasons,
+                base=lambda n: period_triple(ssps[0], baseline, SEASONS[n]),
+                change=lambda s, y, n: period_change(s, y, SEASONS[n]),
+            ),
+            per_year_charts(
+                "Seasons",
+                seasons,
+                base=lambda n: period_triple(ssps[0], baseline, SEASONS[n]),
+                value=lambda s, y, n: period_triple(s, y, SEASONS[n]),
+                change=lambda s, y, n: period_change(s, y, SEASONS[n]),
+                change_units=period_units,
+            ),
+            f"Figure: {seasonal_name} Baseline, Projections ({ind.units}) and Future Changes ({period_units}).",
+        )
+    )
+
+    # 3. Monthly: changes come from the Change dataset, as in the old engine.
+    if ch is not None:
+        ind.groups.append(
+            DataGroup(
+                wide_table(
+                    f"Table: {ind.name} Baseline ({ind.units}) and Future Changes ({ind.change_units})",
+                    "Month",
+                    months,
+                    base=lambda m: _triple(da, ssp=ssps[0], year=baseline, month=m),
+                    change=lambda s, y, m: _triple(ch, ssp=s, year=y, month=m),
+                ),
+                per_year_charts(
+                    "Months",
+                    months,
+                    base=lambda m: _triple(da, ssp=ssps[0], year=baseline, month=m),
+                    value=lambda s, y, m: _triple(da, ssp=s, year=y, month=m),
+                    change=lambda s, y, m: _triple(ch, ssp=s, year=y, month=m),
+                    change_units=ind.change_units,
+                ),
+                f"Figure: {ind.name} Baseline, Projections ({ind.units}) and Future Changes ({ind.change_units}).",
+            )
+        )

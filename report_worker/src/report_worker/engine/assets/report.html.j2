@@ -102,9 +102,16 @@
     {% elif kind == "page_break" %}<div style="page-break-after: always"></div>
     {% elif kind == "score" and ind.score_table %}{{ render_table(ind.score_table) }}
     {% elif kind == "data" %}
-      {% for t in ind.tables %}{{ render_table(t) }}{% endfor %}
-      <div class="charts">{% for svg in s.charts %}<div class="chart">{{ svg|safe }}</div>{% endfor %}</div>
-      <div class="caption">{{ ind.chart_caption }}</div>
+      {# Table, charts, figure caption: once for annual indicators; annual,
+         seasonal and monthly for monthly ones (as in the Word report). #}
+      {% for g in ind.groups %}
+        {{ render_table(g.table) }}
+        {% set svgs = s.charts[loop.index0] %}
+        {% for pair in svgs|batch(2) %}
+        <div class="charts">{% for svg in pair %}<div class="chart">{{ svg|safe }}</div>{% endfor %}</div>
+        {% endfor %}
+        <div class="caption">{{ g.caption }}</div>
+      {% endfor %}
     {% endif %}
   {% endfor %}
 </section>

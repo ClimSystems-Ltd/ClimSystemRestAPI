@@ -57,7 +57,7 @@ class _Section:
     title: str
     blocks: list
     indicator: Indicator | None = None
-    charts: list[str] | None = None
+    charts: list[list[str]] | None = None  # rendered SVGs per data group
     lines: list[str] | None = None
 
 
@@ -112,7 +112,12 @@ def render_site_html(
             blocks.insert(1, ("data", None))
         title = next((v for k, v in blocks if k == "heading"), ind.name)
         indicator_sections.append(
-            _Section(title=title, blocks=blocks, indicator=ind, charts=[render_series(c) for c in ind.charts])
+            _Section(
+                title=title,
+                blocks=blocks,
+                indicator=ind,
+                charts=[[render_series(c) for c in g.charts] for g in ind.groups],
+            )
         )
 
     score_summary = Table(

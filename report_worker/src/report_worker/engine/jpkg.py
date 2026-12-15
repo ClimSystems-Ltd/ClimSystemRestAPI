@@ -234,7 +234,8 @@ def render_series(series: Series, width_in: float = 3.4, height_in: float = 2.3)
             ax.errorbar(pos, p50, yerr=[lower, upper], fmt="none", ecolor="#444", elinewidth=0.7, capsize=1.5)
 
     ax.set_xticks(x)
-    ax.set_xticklabels(groups, rotation=0)
+    # 12 months need a smaller font to stay apart (as in the Word charts).
+    ax.set_xticklabels(groups, rotation=0, fontsize=6 if len(groups) > 6 else None)
     ax.set_title(series.title)
     ax.set_xlabel(series.xlabel)
     ax.set_ylabel(series.ylabel)
