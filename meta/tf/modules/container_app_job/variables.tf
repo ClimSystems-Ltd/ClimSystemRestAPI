@@ -68,7 +68,7 @@ variable "queue_name" {
 }
 
 variable "queue_connection_string" {
-  description = "Used only by the KEDA scale rule to count messages."
+  description = "Storage connection string for the KEDA scale rule and the worker (REPORT_STORAGE_CONNECTION_STRING)."
   type        = string
   sensitive   = true
 }

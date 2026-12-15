@@ -129,21 +129,8 @@ module "report_worker_job" {
   depends_on = [module.keyvault]
 }
 
-resource "azurerm_role_assignment" "worker_reports_blob" {
-  scope                = azurerm_storage_container.reports.resource_manager_id
-  role_definition_name = "Storage Blob Data Contributor"
-  principal_id         = module.report_worker_job.principal_id
-}
-
-# Receive, update (retry delay) and delete messages.
-resource "azurerm_role_assignment" "worker_queue" {
-  scope                = azurerm_storage_queue.report_jobs.resource_manager_id
-  role_definition_name = "Storage Queue Data Contributor"
-  principal_id         = module.report_worker_job.principal_id
-}
-
-resource "azurerm_role_assignment" "worker_poison_queue" {
-  scope                = azurerm_storage_queue.report_jobs_poison.resource_manager_id
-  role_definition_name = "Storage Queue Data Message Sender"
-  principal_id         = module.report_worker_job.principal_id
-}
+# The worker uses the account connection string (queue_connection_string,
+# passed to it as REPORT_STORAGE_CONNECTION_STRING), not role assignments:
+# the deploy principal's ABAC condition does not allow assigning Storage
+# Queue Data Contributor, which receive/update/delete would need. The
+# account holds report data only.

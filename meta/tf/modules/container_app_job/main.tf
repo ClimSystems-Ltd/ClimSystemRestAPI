@@ -68,7 +68,7 @@ resource "azurerm_container_app_job" "this" {
         }
         # azurerm 3.x has no managed identity for KEDA scale rules, so the
         # scaler (it only counts messages) reads a connection string secret.
-        # The worker itself uses the managed identity.
+        # The worker reads the same secret (REPORT_STORAGE_CONNECTION_STRING).
         authentication {
           secret_name       = "queue-connection"
           trigger_parameter = "connection"
@@ -106,6 +106,14 @@ resource "azurerm_container_app_job" "this" {
       env {
         name  = "MANAGED_IDENTITY_CLIENT_ID"
         value = azurerm_user_assigned_identity.job_identity.client_id
+      }
+
+      # The worker reaches the report blobs and queues with the account's
+      # connection string, so it needs no storage role assignments (the
+      # deploy principal may not assign Storage Queue Data Contributor).
+      env {
+        name        = "REPORT_STORAGE_CONNECTION_STRING"
+        secret_name = "queue-connection"
       }
 
       dynamic "env" {
