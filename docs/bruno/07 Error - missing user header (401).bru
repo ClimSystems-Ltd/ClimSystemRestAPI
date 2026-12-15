@@ -1,0 +1,26 @@
+meta {
+  name: 07 Error - missing user header (401)
+  type: http
+  seq: 7
+}
+
+post {
+  url: {{baseUrl}}/api/v1/reports
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "report_type": "physical_risk_report",
+    "sites": [
+      { "lat": -37.787, "lon": 175.2793, "properties": { "building_type": "store" } }
+    ]
+  }
+}
+
+tests {
+  test("401 without X-User-Id", function () {
+    expect(res.status).to.equal(401);
+  });
+}

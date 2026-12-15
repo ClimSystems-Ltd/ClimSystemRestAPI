@@ -1,0 +1,6 @@
+{
+  "version": "1",
+  "name": "ClimSystem RestAPI",
+  "type": "collection",
+  "ignore": ["node_modules", ".git"]
+}

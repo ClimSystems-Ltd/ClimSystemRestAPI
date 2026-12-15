@@ -1,0 +1,57 @@
+meta {
+  name: 04 Create report - 3 sites (full)
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}/api/v1/reports
+  body: json
+  auth: none
+}
+
+headers {
+  X-User-Id: {{userId}}
+}
+
+body:json {
+  {
+    "report_type": "physical_risk_report",
+    "options": {
+      "ssp": [126, 245, 585],
+      "years": [2005, 2030, 2050, 2070]
+    },
+    "sites": [
+      {
+        "name": "Hamilton Store",
+        "lat": -37.787,
+        "lon": 175.2793,
+        "properties": { "building_type": "Store" }
+      },
+      {
+        "name": "Auckland Warehouse",
+        "lat": -36.8485,
+        "lon": 174.7633,
+        "properties": { "building_type": "warehouse" }
+      },
+      {
+        "lat": -41.2865,
+        "lon": 174.7762,
+        "properties": { "building_type": "offices" }
+      }
+    ]
+  }
+}
+
+script:post-response {
+  if (res.status === 202) {
+    bru.setVar("jobId", res.body.job_id);
+  }
+}
+
+tests {
+  test("202 queued with 3 sites", function () {
+    expect(res.status).to.equal(202);
+    expect(res.body.sites).to.equal(3);
+  });
+}

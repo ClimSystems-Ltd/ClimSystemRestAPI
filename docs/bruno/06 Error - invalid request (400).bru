@@ -1,0 +1,46 @@
+meta {
+  name: 06 Error - invalid request (400)
+  type: http
+  seq: 6
+}
+
+post {
+  url: {{baseUrl}}/api/v1/reports
+  body: json
+  auth: none
+}
+
+headers {
+  X-User-Id: {{userId}}
+}
+
+body:json {
+  {
+    "report_type": "physical_risk_report",
+    "options": {
+      "ssp": [999],
+      "years": [2050, 2005]
+    },
+    "sites": [
+      {
+        "name": "Bad building type",
+        "lat": -37.787,
+        "lon": 175.2793,
+        "properties": { "building_type": "castle" }
+      },
+      {
+        "name": "Bad coordinates",
+        "lat": 120,
+        "lon": 175.2793,
+        "properties": { "building_type": "store" }
+      }
+    ]
+  }
+}
+
+tests {
+  test("400 listing every error", function () {
+    expect(res.status).to.equal(400);
+    expect(res.body.errors.length).to.be.at.least(3);
+  });
+}

@@ -1,0 +1,19 @@
+meta {
+  name: 02 Report types
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/api/v1/reports/types
+  body: none
+  auth: none
+}
+
+tests {
+  test("lists physical_risk_report", function () {
+    expect(res.status).to.equal(200);
+    const keys = res.body.map((t) => t.report_type);
+    expect(keys).to.include("physical_risk_report");
+  });
+}

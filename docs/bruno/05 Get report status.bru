@@ -1,0 +1,33 @@
+meta {
+  name: 05 Get report status
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{baseUrl}}/api/v1/reports/{{jobId}}
+  body: none
+  auth: none
+}
+
+headers {
+  X-User-Id: {{userId}}
+}
+
+docs {
+  Run 03 or 04 first: it stores the new job_id in {{jobId}}.
+  Re-run until status is "succeeded" (or "failed": see "error").
+  On success, download_url is a short-lived (15 min) link to reports.zip.
+}
+
+tests {
+  test("200 with a known status", function () {
+    expect(res.status).to.equal(200);
+    expect(["queued", "running", "succeeded", "failed"]).to.include(res.body.status);
+  });
+  test("download link once succeeded", function () {
+    if (res.body.status === "succeeded") {
+      expect(res.body.download_url).to.be.a("string");
+    }
+  });
+}

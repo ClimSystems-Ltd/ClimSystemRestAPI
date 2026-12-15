@@ -84,14 +84,6 @@ module "keyvault" {
   location            = local.app_resource_group_location
   resource_group_name = local.app_resource_group_name
   secrets             = {
-    "AZURE_TENANT_ID" = "example"
-    "AZURE_CLIENT_ID" = "example"
-    "AZURE_CLIENT_SECRET" = "example"
-    "FABRIC_SQL_SERVER" = "example"
-    "FABRIC_DATABASE" = "example"
-    "JWT_SECRET" = "example"
-    "INVITE_TEMP_PASSWORD_CHARS" = "example"
-    "SENDGRID_API_KEY" = "example"
     # Climate data API key for the report worker. Placeholder only: set the
     # real value in Key Vault (secret "climate-api-key"); Terraform ignores
     # later changes to secret values.
@@ -112,16 +104,6 @@ module "restapi_container_app" {
   key_vault_id        = module.keyvault.id
   # Use a public bootstrap image during infra creation; deploy workflow updates to ACR image afterward.
   image               = "mcr.microsoft.com/azuredocs/containerapps-helloworld:latest"
-  secrets_from_keyvault = {
-    AZURE_TENANT_ID            = module.keyvault.secrets["AZURE_TENANT_ID"]
-    AZURE_CLIENT_ID            = module.keyvault.secrets["AZURE_CLIENT_ID"]
-    AZURE_CLIENT_SECRET        = module.keyvault.secrets["AZURE_CLIENT_SECRET"]
-    FABRIC_SQL_SERVER          = module.keyvault.secrets["FABRIC_SQL_SERVER"]
-    FABRIC_DATABASE            = module.keyvault.secrets["FABRIC_DATABASE"]
-    JWT_SECRET                 = module.keyvault.secrets["JWT_SECRET"]
-    INVITE_TEMP_PASSWORD_CHARS = module.keyvault.secrets["INVITE_TEMP_PASSWORD_CHARS"]
-    SENDGRID_API_KEY           = module.keyvault.secrets["SENDGRID_API_KEY"]
-  }
   environment_variables = merge(var.backend_container_app_environment_variables, local.report_api_environment_variables)
   # Reports account access (job/status blobs, queue, SAS download links).
   secrets = {

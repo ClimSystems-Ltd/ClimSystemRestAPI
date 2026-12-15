@@ -1,0 +1,47 @@
+meta {
+  name: 03 Create report - 1 site (quick)
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/api/v1/reports
+  body: json
+  auth: none
+}
+
+headers {
+  X-User-Id: {{userId}}
+}
+
+body:json {
+  {
+    "report_type": "physical_risk_report",
+    "options": {
+      "ssp": [245],
+      "years": [2005, 2050]
+    },
+    "sites": [
+      {
+        "name": "Hamilton Store",
+        "lat": -37.787,
+        "lon": 175.2793,
+        "properties": { "building_type": "store" }
+      }
+    ]
+  }
+}
+
+script:post-response {
+  if (res.status === 202) {
+    bru.setVar("jobId", res.body.job_id);
+  }
+}
+
+tests {
+  test("202 queued", function () {
+    expect(res.status).to.equal(202);
+    expect(res.body.status).to.equal("queued");
+    expect(res.body.sites).to.equal(1);
+  });
+}
