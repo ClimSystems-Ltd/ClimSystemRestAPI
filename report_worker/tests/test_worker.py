@@ -225,7 +225,15 @@ def test_mock_climate_api_serves_full_pipeline():
     assert {i.key for i in analysis.indicators} >= {"Cooling_Degree_Days", "Extreme_Precipitation"}
 
 
-def test_word_reports_from_original_engine(tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    "n_sites, ssps, years",
+    [
+        (2, [126, 245, 585], [2005, 2030, 2050, 2070]),
+        # Bruno "1 site (quick)": one scenario used to break the website engine
+        (1, [245], [2005, 2050]),
+    ],
+)
+def test_word_reports_from_original_engine(tmp_path, monkeypatch, n_sites, ssps, years):
     """engine/word: the website's Report_engine.py builds the .docx reports."""
     import io
 
@@ -244,10 +252,11 @@ def test_word_reports_from_original_engine(tmp_path, monkeypatch):
     monkeypatch.setattr(word_engine, "add_geomap_to_doc_2", no_tiles)
 
     settings = WorkerSettings(climate_data_mock=True)
-    job = make_job(2)
+    job = make_job(n_sites)
+    job["options"] = {"ssp": ssps, "years": years}
     client = ClimateApiClient(settings)
     try:
-        climate = client.fetch(job["sites"], [126, 245, 585], [2005, 2030, 2050, 2070], list(PHYSICAL_RISK_VARIABLES))
+        climate = client.fetch(job["sites"], ssps, years, list(PHYSICAL_RISK_VARIABLES))
     finally:
         client.close()
 
@@ -256,7 +265,7 @@ def test_word_reports_from_original_engine(tmp_path, monkeypatch):
     names = [f.name for f in files]
     assert "Summary_Data_Tables.docx" in names and "Summary_Score_Tables.docx" in names
     site_docs = [f for f in files if f.name.startswith("SN")]
-    assert len(site_docs) == 2
+    assert len(site_docs) == n_sites
     assert site_docs[0].name == "SN01_Site_1...Physical_Risk_Report.Store.docx"
     text = "\n".join(p.text for p in docx.Document(str(site_docs[0])).paragraphs)
     assert "%(placeholder." not in text
@@ -288,9 +297,7 @@ def test_word_reports_from_original_engine(tmp_path, monkeypatch):
         return norm(c if isinstance(c, str) else c.text)
 
     for n, path in enumerate(site_docs):
-        analysis = analyse_site(
-            climate.data, climate.score, climate.change, n, [126, 245, 585], [2005, 2030, 2050, 2070]
-        )
+        analysis = analyse_site(climate.data, climate.score, climate.change, n, ssps, years)
         pdf_tables = [
             (t.caption, [[cell(c) for c in t.header], *[[cell(c) for c in r] for r in t.rows]])
             for ind in analysis.indicators

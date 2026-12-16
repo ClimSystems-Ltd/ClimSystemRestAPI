@@ -2,8 +2,9 @@
 # Reporting function
 # Input: parameters, netCDF data
 # Output: DOCX
-# Copied from CSRD_Reporting_System_Website apps/engine/Report_engine.py;
-# only the Streamlit country lookup was removed.
+# Copied from CSRD_Reporting_System_Website apps/engine/Report_engine.py.
+# Worker changes: the Streamlit country lookup was removed; a single SSP or
+# year no longer gets squeezed away (_squeeze).
 # ---------------------------------------------------------------------------
 # Author: Zhaoquan YU - Johnny
 # Create: 20/11/2022
@@ -22,6 +23,11 @@ import xarray as xr
 
 from .jpkg import *  # noqa: F401,F403  helpers and constants that used to come from the remote Jpkg library
 from .jpkg import remove_unused_placeholders
+
+# Worker fix: squeeze(drop=True) also dropped 'ssp' (and 'year') when only one
+# was requested, and the engine then failed on data.ssp. Keep those two.
+def _squeeze(ds):
+    return ds.squeeze([d for d, n in ds.sizes.items() if n == 1 and d not in ('ssp', 'year')], drop=True)
 
 ###########################################################
 # reporting engine
@@ -107,9 +113,9 @@ def CSRD_Climate_Indicators_Analysis(path, info, years, flood_scheme_path, repor
         season_errorbar_dict = {}
 
         if glob.glob(f'{input_path}{os.sep}*Data.nc'): # per process v3 netCDF
-            data = xr.open_dataset(glob.glob(f'{input_path}{os.sep}*Data.nc')[0]).squeeze(drop=True).fillna(0)
-            score = xr.open_dataset(glob.glob(f'{input_path}{os.sep}*Score.nc')[0]).squeeze(drop=True).fillna(0)
-            change = xr.open_dataset(glob.glob(f'{input_path}{os.sep}*Change.nc')[0]).squeeze(drop=True).fillna(0)
+            data = xr.open_dataset(glob.glob(f'{input_path}{os.sep}*Data.nc')[0]).pipe(_squeeze).fillna(0)
+            score = xr.open_dataset(glob.glob(f'{input_path}{os.sep}*Score.nc')[0]).pipe(_squeeze).fillna(0)
+            change = xr.open_dataset(glob.glob(f'{input_path}{os.sep}*Change.nc')[0]).pipe(_squeeze).fillna(0)
 
             if 'ari' in data.coords:
                 data =  data.sel(ari=100, drop=True)
