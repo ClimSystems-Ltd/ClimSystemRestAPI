@@ -209,6 +209,10 @@ def load_from_dir(path: str) -> ClimateData:
 def get_climate_data(settings: WorkerSettings, sites, ssps, years, variables) -> ClimateData:
     if settings.climate_data_dir:
         return load_from_dir(settings.climate_data_dir)
+    if settings.climate_data_ci_file:
+        from report_worker.ci_data import get_ci_climate_data
+
+        return get_ci_climate_data(settings, sites, ssps, years, variables)
     client = ClimateApiClient(settings)
     try:
         return client.fetch(sites, ssps, years, variables)

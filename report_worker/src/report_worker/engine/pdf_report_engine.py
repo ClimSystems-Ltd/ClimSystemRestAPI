@@ -77,13 +77,14 @@ def _num(x) -> float:
     return x
 
 
-def fmt_range(p50, p5, p95, digits: int = 2) -> str:
-    """'1.20 (1.00, 1.50)'; a single number when the three agree."""
+def fmt_range(p50, p5, p95, digits: int = 2, collapse: bool = False) -> str:
+    """'1.20 (1.00, 1.50)'. collapse: a single number when the three agree - the Word
+    report does that only for the Baseline (dropDuplicates_floatString)."""
     vals = [_num(p50), _num(p5), _num(p95)]
     if any(math.isnan(v) for v in vals):
         return "-N/A-"
     text = [f"{v:.{digits}f}" for v in vals]
-    if len(set(text)) == 1:
+    if collapse and len(set(text)) == 1:
         return text[0]
     return f"{text[0]} ({text[1]}, {text[2]})"
 
@@ -91,17 +92,15 @@ def fmt_range(p50, p5, p95, digits: int = 2) -> str:
 def fmt_score(p50, p5, p95, collapse: bool = False) -> str:
     """Format as "4 (2,5)". collapse: a single number when all three are equal - the Word
     report does that only in the Baseline column (dropDuplicates_floatString)."""
-    vals = [_num(p50), _num(p5), _num(p95)]
-    if any(math.isnan(v) for v in vals) or vals[0] <= 0:
-        return "-N/A-"
+    # As word/jpkg.py score_format: missing is 0; then "0" / "0 (0,0)" cells read -N/A-.
+    vals = [0.0 if math.isnan(v) else v for v in (_num(p50), _num(p5), _num(p95))]
 
     def one(v: float) -> str:
         return f"{v:.0f}" if float(v).is_integer() else f"{v:.1f}"
 
     text = [one(v) for v in vals]
-    if collapse and len(set(text)) == 1:
-        return text[0]
-    return f"{text[0]} ({text[1]},{text[2]})"
+    out = text[0] if collapse and len(set(text)) == 1 else f"{text[0]} ({text[1]},{text[2]})"
+    return "-N/A-" if out in ("0", "0 (0,0)") else out
 
 
 @dataclass
@@ -151,6 +150,8 @@ class Indicator:
     score_table: Table | None = None
     score_row: list[Cell] = field(default_factory=list)
     summary_row: list[str] = field(default_factory=list)
+    # False when the site's values are all zero (or missing): no report section.
+    has_data: bool = True
 
     @property
     def tables(self) -> list[Table]:
@@ -163,9 +164,13 @@ class SiteAnalysis:
     baseline: str
     future_years: list[str]
     ssps: list[int]
+    # Indicators with data for the site: a report section each.
     indicators: list[Indicator]
     score_header: list[str]
     information: list[tuple[str, str]]
+    # Every indicator, with data or not: the summary tables list them all, as the
+    # Word report does (all-zero / missing ones read 0.00 and -N/A-).
+    all_indicators: list[Indicator] = field(default_factory=list)
 
 
 def _select(da: xr.DataArray) -> xr.DataArray:
@@ -221,6 +226,8 @@ def analyse_site(
     years: list[int],
     information: dict | None = None,
 ) -> SiteAnalysis:
+    # The Word engine reads the datasets with fillna(0): missing values count as 0.
+    data, score, change = data.fillna(0), score.fillna(0), change.fillna(0)
     available_years = [int(y) for y in data["year"].values]
     use_years = [y for y in years if y in available_years] or available_years
     baseline = use_years[0]
@@ -236,13 +243,18 @@ def analyse_site(
     for key in data.data_vars:
         name = key.replace("_", " ")
         da = _select(data[key]).sel(point=point, year=use_years)
-        if da.isnull().all() or bool((da.fillna(0) == 0).all()):
-            continue  # no data for this site (the old engine skipped all-zero indicators)
         ch = _select(change[key]).sel(point=point, year=use_years) if key in change else None
         units = str(data[key].attrs.get("units", ""))
         change_units = str(change[key].attrs.get("units", "")) if key in change else ""
         monthly = "month" in da.dims
-        ind = Indicator(key=key, name=name, units=units, change_units=change_units, monthly=monthly)
+        ind = Indicator(
+            key=key,
+            name=name,
+            units=units,
+            change_units=change_units,
+            monthly=monthly,
+            has_data=bool((da != 0).any()),
+        )
         short = SHORT_NAMES.get(name, name)
 
         if monthly:
@@ -273,7 +285,8 @@ def analyse_site(
         baseline=by,
         future_years=fut,
         ssps=use_ssps,
-        indicators=indicators,
+        indicators=[i for i in indicators if i.has_data],  # the old engine skipped all-zero indicators
+        all_indicators=indicators,
         score_header=score_header,
         information=_site_information(information or {}),
     )
@@ -324,10 +337,10 @@ def _year_table(caption, ssps, future, base, change) -> tuple[Table, list[str]]:
     annual table). Also returns the summary row: baseline, then every
     scenario x year change."""
     header = ["Year", *[ssp_label(s) for s in ssps]]
-    rows: list[list[Cell | str]] = [["Baseline", *[Cell(fmt_range(*_reorder(base(s)))) for s in ssps]]]
+    rows: list[list[Cell | str]] = [["Baseline", *[Cell(fmt_range(*_reorder(base(s)), collapse=True)) for s in ssps]]]
     for y in future:
         rows.append([str(y), *[Cell(fmt_range(*_reorder(change(s, y)))) for s in ssps]])
-    summary = [fmt_range(*_reorder(base(ssps[0])))]
+    summary = [fmt_range(*_reorder(base(ssps[0])), collapse=True)]
     summary += [fmt_range(*_reorder(change(s, y))) for s in ssps for y in future]
     return Table(caption=caption, header=header, rows=rows), summary
 
@@ -392,7 +405,7 @@ def _monthly(ind: Indicator, da, ch, ssps, baseline, future, short) -> None:
         rows = [
             [
                 n,
-                Cell(fmt_range(*_reorder(base(n)))),
+                Cell(fmt_range(*_reorder(base(n)), collapse=True)),
                 *[Cell(fmt_range(*_reorder(change(s, y, n)))) for s in ssps for y in future],
             ]
             for n in names

@@ -117,6 +117,12 @@ variable "climate_data_mock" {
   default     = false
 }
 
+variable "climate_data_ci_file" {
+  description = "Report worker reads climate data from a CI data request response (a file bundled in report_worker/data, e.g. ci_12v_sample.json) instead of the API or the mock. Empty: off."
+  type        = string
+  default     = ""
+}
+
 variable "climate_api_index_path" {
   description = "Per-site information endpoint (elevation, climate zone ...) on climate_api_url. Empty: skipped."
   type        = string

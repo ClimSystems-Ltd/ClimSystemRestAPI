@@ -69,6 +69,27 @@ export CLIMATE_DATA_DIR=tests/data REPORT_BASEMAPS=false
 python -m report_worker
 ```
 
+### Climate data from CI
+
+`ci_data.py` turns a CI data request response (request ID → variable → records
+with `Values / Changes / Scores`, years × columns) into the same Data / Score /
+Change datasets `/api/v3/app` returns, so both report engines run unchanged. The
+conversion names no variable: each `ColName` becomes a dimension (`Cols` its
+values), `Hrs` an `hrs` dimension, and everything is kept except variables,
+scenarios and years that were not asked for. The engines pick what the report
+needs (ari 100, hrs 24 ...) as they do with the API. CI names that differ from the
+API's are mapped in `DIM_NAMES` and `VARIABLE_NAMES`. `fetch_ci_response` gets the response: it reads `CLIMATE_DATA_CI_FILE`
+for now, and is the one function to replace when the worker calls CI directly.
+
+`src/report_worker/data/ci_12v_sample.json` is the CI v1 output for Hamilton for
+the 12 report variables (SSP 126/245/585, 2005/2030/2050/2070). CI returns 9 of
+them: no Heating_Degree_Days, KBDI_Fire_Risk or Monthly_Relative_Humidity.
+Its records have three column types (`ColName`): `Month`, `ARI` (with or without
+`Hrs`) and `Value` (one number a year, no dimension).
+A one-asset response is used for every site of the job; the report shows only the
+variables, scenarios and years the response holds, and no site information
+(`/index`). Dev uses it (`climate_data_ci_file` in `meta/env/dev.tfvars`).
+
 ## Settings (environment variables)
 
 | Variable | Default | |
@@ -83,6 +104,7 @@ python -m report_worker
 | CLIMATE_API_EMAIL | | Email of the account the key belongs to (required by /api/v3/app) |
 | CLIMATE_API_INDEX_PATH | /api/v3/index | Per-site information (elevation, climate zone ...); empty to skip |
 | CLIMATE_DATA_MOCK | false | Synthetic data (`report_worker.engine.demo`, from the website's demo mode) instead of the API |
+| CLIMATE_DATA_CI_FILE | | A CI data request response (JSON) instead of the API or the mock: a path, or a file in `src/report_worker/data` (`ci_12v_sample.json`). Takes precedence over CLIMATE_DATA_MOCK |
 | VISIBILITY_TIMEOUT_SECONDS | 14400 | Must exceed the job's replica timeout |
 | MAX_ATTEMPTS / RETRY_DELAY_SECONDS | 3 / 60 | |
 | REPORT_BASEMAPS | true | Satellite maps on the cover (Esri World Imagery) |

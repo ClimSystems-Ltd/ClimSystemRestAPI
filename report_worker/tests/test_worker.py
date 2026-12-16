@@ -185,10 +185,18 @@ def test_analysis_matches_sample_numbers():
 
 
 def test_formatting():
-    assert fmt_range(1.2, 1.2, 1.2) == "1.20"
+    # As the Word report: equal values collapse only in the Baseline column.
+    assert fmt_range(1.2, 1.2, 1.2) == "1.20 (1.20, 1.20)"
+    assert fmt_range(1.2, 1.2, 1.2, collapse=True) == "1.20"
     assert fmt_range(1.2, 1.0, 1.5) == "1.20 (1.00, 1.50)"
     assert fmt_score(3, 2, 5) == "3 (2,5)"
+    assert fmt_score(2, 2, 2) == "2 (2,2)"
+    assert fmt_score(2, 2, 2, collapse=True) == "2"
+    # "0" / "0 (0,0)" (missing counts as 0) read -N/A-; a zero median with a range does not
     assert fmt_score(0, 0, 0) == "-N/A-"
+    assert fmt_score(float("nan"), 0, 0) == "-N/A-"
+    assert fmt_score(0, 0, 0, collapse=True) == "-N/A-"
+    assert fmt_score(0, 1, 2) == "0 (1,2)"
 
 
 def test_sections_and_building_types_match_api():
@@ -226,14 +234,16 @@ def test_mock_climate_api_serves_full_pipeline():
 
 
 @pytest.mark.parametrize(
-    "n_sites, ssps, years",
+    "source, n_sites, ssps, years",
     [
-        (2, [126, 245, 585], [2005, 2030, 2050, 2070]),
+        ("mock", 2, [126, 245, 585], [2005, 2030, 2050, 2070]),
         # Bruno "1 site (quick)": one scenario used to break the website engine
-        (1, [245], [2005, 2050]),
+        ("mock", 1, [245], [2005, 2050]),
+        # CI sample: missing and all-zero variables, no site information
+        ("ci", 2, [126, 245, 585], [2005, 2030, 2050, 2070]),
     ],
 )
-def test_word_reports_from_original_engine(tmp_path, monkeypatch, n_sites, ssps, years):
+def test_word_reports_from_original_engine(tmp_path, monkeypatch, source, n_sites, ssps, years):
     """engine/word: the website's Report_engine.py builds the .docx reports."""
     import io
 
@@ -251,14 +261,16 @@ def test_word_reports_from_original_engine(tmp_path, monkeypatch, n_sites, ssps,
 
     monkeypatch.setattr(word_engine, "add_geomap_to_doc_2", no_tiles)
 
-    settings = WorkerSettings(climate_data_mock=True)
+    from report_worker.climate_data import get_climate_data
+    from report_worker.engine import pdf_generator
+
+    if source == "ci":
+        settings = WorkerSettings(climate_data_ci_file="ci_12v_sample.json", report_basemaps=False)
+    else:
+        settings = WorkerSettings(climate_data_mock=True, report_basemaps=False)
     job = make_job(n_sites)
     job["options"] = {"ssp": ssps, "years": years}
-    client = ClimateApiClient(settings)
-    try:
-        climate = client.fetch(job["sites"], ssps, years, list(PHYSICAL_RISK_VARIABLES))
-    finally:
-        client.close()
+    climate = get_climate_data(settings, job["sites"], ssps, years, list(PHYSICAL_RISK_VARIABLES))
 
     files = docx_generator.generate(job, climate, tmp_path / "word")
 
@@ -288,7 +300,7 @@ def test_word_reports_from_original_engine(tmp_path, monkeypatch, n_sites, ssps,
                 caption = norm(Paragraph(el, doc).text)
             elif tag == "tbl":
                 rows = [[norm(c.text) for c in r.cells] for r in DocxTable(el, doc).rows]
-                if caption and "Climate Risk Score for the Baseline" not in caption:
+                if caption:
                     tables.append((caption, rows))
                 caption = ""
         return tables
@@ -296,16 +308,147 @@ def test_word_reports_from_original_engine(tmp_path, monkeypatch, n_sites, ssps,
     def cell(c):
         return norm(c if isinstance(c, str) else c.text)
 
+    def rows_of(t):
+        return [[cell(c) for c in t.header], *[[cell(c) for c in r] for r in t.rows]]
+
+    # The PDF generator's own tables: the site HTML is not parsed, the summaries are captured.
+    captured = {}
+    monkeypatch.setattr(pdf_generator, "_write_pdf", lambda html, path: path.write_bytes(b"%PDF"))
+    real_summary = pdf_generator._summary_html
+
+    def keep_summary(title, tables, *args):
+        captured[title] = tables
+        return real_summary(title, tables, *args)
+
+    monkeypatch.setattr(pdf_generator, "_summary_html", keep_summary)
+    site_html = {}
+    real_site = pdf_generator.render_site_html
+
+    def keep_site(site, analysis, *args):
+        site_html[site["index"]] = analysis
+        return real_site(site, analysis, *args)
+
+    monkeypatch.setattr(pdf_generator, "render_site_html", keep_site)
+    pdf_generator.generate(job, climate, tmp_path / "pdf", settings)
+
     for n, path in enumerate(site_docs):
-        analysis = analyse_site(climate.data, climate.score, climate.change, n, ssps, years)
-        pdf_tables = [
-            (t.caption, [[cell(c) for c in t.header], *[[cell(c) for c in r] for r in t.rows]])
+        analysis = site_html[n]
+        summary = pdf_generator.site_score_summary(analysis)
+        pdf_tables = [(summary.caption, rows_of(summary))] + [
+            (t.caption, rows_of(t))
             for ind in analysis.indicators
             for t in [*ind.tables, *([ind.score_table] if ind.score_table else [])]
         ]
         word = word_tables(path)
-        assert len(word) == len(pdf_tables)
+        assert [c for c, _ in word] == [c for c, _ in pdf_tables]
         for (wcap, wrows), (pcap, prows) in zip(word, pdf_tables):
-            assert wcap == pcap
-            # the first column / header cell are labels (e.g. "Year"), compare the rest
-            assert [r[1:] for r in wrows] == [r[1:] for r in prows], wcap
+            if "Climate Risk Score for the Baseline" in wcap:
+                # the summary: every variable, labels included
+                assert [r[1:] for r in wrows[:1]] + wrows[1:] == [r[1:] for r in prows[:1]] + prows[1:], wcap
+            else:
+                # the first column / header cell are labels (e.g. "Year"), compare the rest
+                assert [r[1:] for r in wrows] == [r[1:] for r in prows], wcap
+
+    # Summary_Data_Tables / Summary_Score_Tables: same tables, captions and cells.
+    for title, fname in (("Summary Data Tables", "Summary_Data_Tables.docx"), ("Summary Score Tables", "Summary_Score_Tables.docx")):
+        word = word_tables(tmp_path / "word" / fname)
+        pdf = [(t.caption, rows_of(t)) for t in captured[title]]
+        assert [c for c, _ in word] == [c for c, _ in pdf], fname
+        for (wcap, wrows), (_, prows) in zip(word, pdf):
+            assert wrows == prows, wcap
+
+
+def test_ci_response_converts_to_api_shaped_datasets():
+    """CLIMATE_DATA_CI_FILE: the CI sample becomes the same datasets /api/v3/app returns."""
+    from report_worker.climate_data import get_climate_data
+
+    settings = WorkerSettings(climate_data_ci_file="ci_12v_sample.json")
+    sites = make_job(2)["sites"]
+    climate = get_climate_data(
+        settings, sites, [126, 245, 585], [2005, 2030, 2050, 2070], list(PHYSICAL_RISK_VARIABLES)
+    )
+
+    # Only what the sample holds (9 of the 12 variables); one asset used for both sites.
+    missing = {"Heating_Degree_Days", "KBDI_Fire_Risk", "Monthly_Relative_Humidity"}
+    assert set(climate.data.data_vars) == set(PHYSICAL_RISK_VARIABLES) - missing
+    assert list(climate.data["ssp"].values) == [126, 245, 585]
+    assert list(climate.data["year"].values) == [2005, 2030, 2050, 2070]
+    assert list(climate.data["point"].values) == [0, 1]
+    assert climate.data["Monthly_Mean_Temperature"].dims == ("point", "month", "pth", "ssp", "year")
+    assert climate.score["Monthly_Mean_Temperature"].dims == ("point", "pth", "ssp", "year")
+    assert climate.data["month"].values[0] == "Jan"
+
+    # Generic: every column and duration is kept; the engines pick ari 100 / hrs 24.
+    assert climate.data["Extreme_Precipitation"].dims == ("point", "hrs", "ari", "pth", "ssp", "year")
+    assert climate.data["hrs"].size == 11 and {2, 100, 10000} <= set(climate.data["ari"].values)
+    assert float(climate.data["Extreme_Precipitation"].sel(point=0, hrs=3, ari=2, pth=5.0, ssp=245, year=2005)) == 22.115
+    ep = {"point": 1, "ari": 100, "hrs": 24, "pth": 50.0, "ssp": 245}
+    assert float(climate.data["Extreme_Precipitation"].sel(**ep, year=2005)) == 93.2
+    assert float(climate.data["Extreme_Precipitation"].sel(**ep, year=2050)) == 101.747
+    assert float(climate.change["Extreme_Precipitation"].sel(**ep, year=2050)) == 9.17
+    assert float(climate.score["Extreme_Precipitation"].sel(**ep, year=2050)) == 5
+    mmt = {"point": 0, "pth": 95.0, "ssp": 585, "year": 2050}
+    assert float(climate.data["Monthly_Mean_Temperature"].sel(**mmt, month="Jan")) == 21.414
+    assert float(climate.score["Monthly_Mean_Temperature"].sel(**mmt)) == 4
+    assert climate.data["Extreme_Precipitation"].attrs["units"] == "mm"
+    assert climate.change["Extreme_Precipitation"].attrs["units"] == "%"
+    # ColName "Value": one number a year; "ARI" without durations: no hrs dim
+    cdd = {"point": 0, "pth": 50.0, "ssp": 126, "year": 2030}
+    assert climate.data["Cooling_Degree_Days"].dims == ("point", "pth", "ssp", "year")
+    assert float(climate.data["Cooling_Degree_Days"].sel(**cdd)) == 212.945
+    assert float(climate.score["Cooling_Degree_Days"].sel(**cdd)) == 2
+    wind = {"point": 0, "ari": 100, "pth": 5.0, "ssp": 126, "year": 2005}
+    assert climate.data["Extreme_Wind_Speed"].dims == ("point", "ari", "pth", "ssp", "year")
+    assert float(climate.data["Extreme_Wind_Speed"].sel(**wind)) == 105.792
+    assert float(climate.score["Extreme_Wind_Speed"].sel(**wind)) == 5
+    # -9999 (inland site) becomes missing
+    assert climate.data["Mean_Sea_Level_Rise"].isnull().all()
+
+
+def test_reports_from_ci_response(tmp_path, monkeypatch):
+    """PDF and Word reports build from the CI sample (no site information)."""
+    import io
+
+    from PIL import Image
+
+    from report_worker.climate_data import get_climate_data
+    from report_worker.engine import docx_generator, pdf_generator
+    from report_worker.engine.word import report_engine as word_engine
+
+    def no_tiles(*args, **kwargs):
+        buf = io.BytesIO()
+        Image.new("RGB", (20, 14), "grey").save(buf, format="PNG")
+        buf.seek(0)
+        return buf
+
+    monkeypatch.setattr(word_engine, "add_geomap_to_doc_2", no_tiles)
+    html = {}
+    # WeasyPrint needs Pango, which only the image has: keep the HTML instead of the PDF.
+    def keep_html(doc, path):
+        html[path.name] = doc
+        path.write_bytes(b"%PDF")
+
+    monkeypatch.setattr(pdf_generator, "_write_pdf", keep_html)
+    settings = WorkerSettings(climate_data_ci_file="ci_12v_sample.json", report_basemaps=False)
+    job = make_job(1)
+    climate = get_climate_data(
+        settings, job["sites"], [126, 245, 585], [2005, 2030, 2050, 2070], list(PHYSICAL_RISK_VARIABLES)
+    )
+
+    analysis = analyse_site(climate.data, climate.score, climate.change, 0, [126, 245, 585], [2005, 2030, 2050, 2070])
+    # Sea level and water level are all missing inland, days above 35 degC all zero: left out as on the website.
+    assert {i.key for i in analysis.indicators} == {
+        "Cooling_Degree_Days",
+        "Extreme_Precipitation",
+        "Extreme_Wind_Speed",
+        "Air_Heatwave_Days",
+        "Monthly_Mean_Precipitation",
+        "Monthly_Mean_Temperature",
+    }
+    pdfs = pdf_generator.generate(job, climate, tmp_path / "pdf", settings)
+    site_html = next(v for k, v in html.items() if k.startswith("SN01"))
+    assert "Extreme Precipitation" in site_html and "Monthly Mean Temperature" in site_html
+    assert "93.20" in site_html  # p50 baseline, ARI 100 / 24 h
+    assert len(pdfs) == len(html)
+    docs = docx_generator.generate(job, climate, tmp_path / "word")
+    assert any(f.name.startswith("SN01") for f in docs)

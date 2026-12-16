@@ -75,6 +75,17 @@ def _write_pdf(html: str, path: Path) -> None:
     HTML(string=html, base_url=str(ASSETS)).write_pdf(str(path))
 
 
+def site_score_summary(analysis: SiteAnalysis) -> Table:
+    """The site's Climate Risk Score table: every indicator, with data or not, as in the Word report."""
+    return Table(
+        caption="Table: Climate Risk Score for the Baseline period and future risk score (1-10 levels)",
+        # The Word report's summary keeps "SSP1-2.6 - 2030" (its section score tables drop the dash).
+        header=["", "Baseline", *[f"{ssp_label(s)} - {y}" for s in analysis.ssps for y in analysis.future_years]],
+        rows=[[ind.name, *ind.score_row] for ind in analysis.all_indicators if ind.score_row],
+        kind="score",
+    )
+
+
 def render_site_html(
     site: dict,
     analysis: SiteAnalysis,
@@ -120,12 +131,7 @@ def render_site_html(
             )
         )
 
-    score_summary = Table(
-        caption="Table: Climate Risk Score for the Baseline period and future risk score (1-10 levels)",
-        header=["", *analysis.score_header],
-        rows=[[ind.name, *ind.score_row] for ind in analysis.indicators if ind.score_row],
-        kind="score",
-    )
+    score_summary = site_score_summary(analysis)
 
     return _env.get_template("report.html.j2").render(
         css=(ASSETS / "style.css").read_text(),
@@ -204,7 +210,7 @@ def generate(
         logger.info("Site %d/%d done: %s", n + 1, len(job["sites"]), name)
 
         label = site["name"]
-        for ind in analysis.indicators:
+        for ind in analysis.all_indicators:
             units[ind.name] = ind.units
             data_rows.setdefault(ind.name, []).append([label, *ind.summary_row])
             if ind.score_row:
@@ -215,7 +221,7 @@ def generate(
     if header:
         data_tables = [
             Table(
-                caption=f"Table: Annual {name.replace('Monthly ', '')} Baseline ({units[name]}) and Future Changes Summary",
+                caption=f"Table: Annual {name.replace('Monthly ', '')} ({units[name]}) Summary.",
                 header=["Address", *header],
                 rows=rows,
             )
@@ -223,7 +229,7 @@ def generate(
         ]
         score_tables = [
             Table(
-                caption=f"Table: Annual {name.replace('Monthly ', '')} Score (1-10) Summary",
+                caption=f"Table: Annual {name.replace('Monthly ', '')} Score (1-10) Summary.",
                 header=["Address", *header],
                 rows=rows,
                 kind="score",
