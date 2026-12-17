@@ -78,17 +78,25 @@ conversion names no variable: each `ColName` becomes a dimension (`Cols` its
 values), `Hrs` an `hrs` dimension, and everything is kept except variables,
 scenarios and years that were not asked for. The engines pick what the report
 needs (ari 100, hrs 24 ...) as they do with the API. CI names that differ from the
-API's are mapped in `DIM_NAMES` and `VARIABLE_NAMES`. `fetch_ci_response` gets the response: it reads `CLIMATE_DATA_CI_FILE`
-for now, and is the one function to replace when the worker calls CI directly.
+API's are mapped in `DIM_NAMES` and `VARIABLE_NAMES`.
 
-`src/report_worker/data/ci_12v_sample.json` is the CI v1 output for Hamilton for
-the 12 report variables (SSP 126/245/585, 2005/2030/2050/2070). CI returns 9 of
-them: no Heating_Degree_Days, KBDI_Fire_Risk or Monthly_Relative_Humidity.
-Its records have three column types (`ColName`): `Month`, `ARI` (with or without
-`Hrs`) and `Value` (one number a year, no dimension).
+`CLIMATE_DATA_CI_VERSION` (`v1` or `v2`) picks the CI data request version. Each
+version has its own bundled response, fetch function (`fetch_ci_v1_response`,
+`fetch_ci_v2_response`) and entry point (`get_ci_v1_climate_data`,
+`get_ci_v2_climate_data`); they share the conversion while the output format is the
+same. The fetch functions read a local file for now (`CLIMATE_DATA_CI_FILE`
+overrides the bundled one) and are what to replace when the worker calls CI directly.
+
+`src/report_worker/data/ci_v1_12v_sample.json` and `ci_v2_12v_sample.json` are the
+CI v1 and v2 output for Hamilton for the 12 report variables (SSP 126/245/585,
+2005/2030/2050/2070). v1 uses global data (WorldClim, CPC ...), v2 NZ regional data
+(MetService hindcast) for the chronic variables; v2 has no Monthly_Mean_Precipitation
+scores (-9999, shown as -N/A-). CI returns 9 of the 12 variables: no Heating_Degree_Days, KBDI_Fire_Risk or Monthly_Relative_Humidity.
+Their records have three column types (`ColName`): `Month`, `ARI` (with or without
+`Hrs`) and `Value` / `value` (one number a year, no dimension).
 A one-asset response is used for every site of the job; the report shows only the
 variables, scenarios and years the response holds, and no site information
-(`/index`). Dev uses it (`climate_data_ci_file` in `meta/env/dev.tfvars`).
+(`/index`). Dev uses v2 (`climate_data_ci_version` in `meta/env/dev.tfvars`).
 
 ## Settings (environment variables)
 
@@ -104,7 +112,8 @@ variables, scenarios and years the response holds, and no site information
 | CLIMATE_API_EMAIL | | Email of the account the key belongs to (required by /api/v3/app) |
 | CLIMATE_API_INDEX_PATH | /api/v3/index | Per-site information (elevation, climate zone ...); empty to skip |
 | CLIMATE_DATA_MOCK | false | Synthetic data (`report_worker.engine.demo`, from the website's demo mode) instead of the API |
-| CLIMATE_DATA_CI_FILE | | A CI data request response (JSON) instead of the API or the mock: a path, or a file in `src/report_worker/data` (`ci_12v_sample.json`). Takes precedence over CLIMATE_DATA_MOCK |
+| CLIMATE_DATA_CI_VERSION | | `v1` or `v2`: climate data from that CI data request version's response instead of the API or the mock. Takes precedence over CLIMATE_DATA_MOCK |
+| CLIMATE_DATA_CI_FILE | | Another CI response (JSON) than the version's bundled one: a path, or a file in `src/report_worker/data`. Set alone, it is read as v1 |
 | VISIBILITY_TIMEOUT_SECONDS | 14400 | Must exceed the job's replica timeout |
 | MAX_ATTEMPTS / RETRY_DELAY_SECONDS | 3 / 60 | |
 | REPORT_BASEMAPS | true | Satellite maps on the cover (Esri World Imagery) |

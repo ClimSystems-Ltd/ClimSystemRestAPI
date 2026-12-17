@@ -1,0 +1,53 @@
+meta {
+  name: 09 Create report - 1 site (all data)
+  type: http
+  seq: 9
+}
+
+docs {
+  Every scenario and year in the bundled CI sample (ci_12v_sample.json):
+  SSP 126/245/585 and 2005 (baseline), 2030, 2050, 2070.
+  The variables are fixed by the report type, not chosen in the request.
+}
+
+post {
+  url: {{baseUrl}}/api/v1/reports
+  body: json
+  auth: none
+}
+
+headers {
+  X-User-Id: {{userId}}
+}
+
+body:json {
+  {
+    "report_type": "physical_risk_report",
+    "options": {
+      "ssp": [126, 245, 585],
+      "years": [2005, 2030, 2050, 2070]
+    },
+    "sites": [
+      {
+        "name": "Hamilton",
+        "lat": -37.787,
+        "lon": 175.279,
+        "properties": { "building_type": "store" }
+      }
+    ]
+  }
+}
+
+script:post-response {
+  if (res.status === 202) {
+    bru.setVar("jobId", res.body.job_id);
+  }
+}
+
+tests {
+  test("202 queued", function () {
+    expect(res.status).to.equal(202);
+    expect(res.body.status).to.equal("queued");
+    expect(res.body.sites).to.equal(1);
+  });
+}

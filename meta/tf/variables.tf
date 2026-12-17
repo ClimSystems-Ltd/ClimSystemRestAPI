@@ -117,8 +117,19 @@ variable "climate_data_mock" {
   default     = false
 }
 
+variable "climate_data_ci_version" {
+  description = "Report worker reads climate data from a CI data request response instead of the API or the mock: v1 or v2 (each reads its bundled response in report_worker/data). Empty: off."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = contains(["", "v1", "v2"], var.climate_data_ci_version)
+    error_message = "climate_data_ci_version must be empty, v1 or v2."
+  }
+}
+
 variable "climate_data_ci_file" {
-  description = "Report worker reads climate data from a CI data request response (a file bundled in report_worker/data, e.g. ci_12v_sample.json) instead of the API or the mock. Empty: off."
+  description = "Another CI response than the version's bundled one (a file in report_worker/data, or a path). Empty: the bundled one."
   type        = string
   default     = ""
 }

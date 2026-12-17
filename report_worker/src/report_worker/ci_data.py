@@ -16,9 +16,12 @@ as they do with the API's datasets.
 The only link to the API's schema is by name: CI names that differ from the
 API's go in ``DIM_NAMES`` (columns) and ``VARIABLE_NAMES`` (variables).
 
-Getting the response is kept apart in ``fetch_ci_response``: today it reads a
-local JSON file (CLIMATE_DATA_CI_FILE); calling CI directly only has to replace
-that function.
+CI data request versions are kept apart (CLIMATE_DATA_CI_VERSION, "v1" or
+"v2"): each has its own bundled response, its own fetch function and its own
+entry point (``get_ci_v1_climate_data`` / ``get_ci_v2_climate_data``), so one can
+change without touching the other. Both share the conversion while the output
+format stays the same. The fetch functions read a local JSON file for now; calling
+CI directly only has to replace them.
 """
 
 from __future__ import annotations
@@ -44,6 +47,8 @@ VARIABLE_NAMES: dict[str, str] = {}
 
 # Bundled responses (report_worker/data); CLIMATE_DATA_CI_FILE may name one of these.
 DATA_DIR = Path(__file__).parent / "data"
+# The bundled response of each CI data request version (Hamilton, 12 variables).
+CI_SAMPLE_FILES: dict[str, str] = {"v1": "ci_v1_12v_sample.json", "v2": "ci_v2_12v_sample.json"}
 
 
 def resolve_ci_file(name: str) -> Path:
@@ -56,16 +61,33 @@ def resolve_ci_file(name: str) -> Path:
     raise ClimateDataError(f"CI response file not found: {name}")
 
 
-def fetch_ci_response(settings: WorkerSettings, sites, ssps, years, variables) -> dict[str, Any]:
-    """The raw CI data request response for these sites.
+def ci_version(settings: WorkerSettings) -> str:
+    """The CI data request version to use; v1 when only a file is set (as before versions)."""
+    version = (settings.climate_data_ci_version or "v1").strip().lower()
+    if version not in CI_SAMPLE_FILES:
+        raise ClimateDataError(f"Unknown CLIMATE_DATA_CI_VERSION {version!r}; use one of {list(CI_SAMPLE_FILES)}")
+    return version
 
-    Reads CLIMATE_DATA_CI_FILE for now; the arguments are what a real CI call
-    will need (assets, scenarios, years, varIds).
-    """
-    path = resolve_ci_file(settings.climate_data_ci_file)
-    logger.warning("CLIMATE_DATA_CI_FILE is set: reports use the CI response in %s", path)
+
+def _read_response(settings: WorkerSettings, version: str) -> tuple[dict[str, Any], Path]:
+    path = resolve_ci_file(settings.climate_data_ci_file or CI_SAMPLE_FILES[version])
+    logger.warning("CI data request %s: reports use the response in %s", version, path)
     with path.open(encoding="utf-8") as fh:
-        return json.load(fh)
+        return json.load(fh), path
+
+
+def fetch_ci_v1_response(settings: WorkerSettings, sites, ssps, years, variables) -> tuple[dict[str, Any], Path]:
+    """The raw CI v1 data request response for these sites.
+
+    Reads the v1 sample (or CLIMATE_DATA_CI_FILE) for now; the arguments are what
+    a real CI call will need (assets, scenarios, years, varIds).
+    """
+    return _read_response(settings, "v1")
+
+
+def fetch_ci_v2_response(settings: WorkerSettings, sites, ssps, years, variables) -> tuple[dict[str, Any], Path]:
+    """The raw CI v2 data request response for these sites (see fetch_ci_v1_response)."""
+    return _read_response(settings, "v2")
 
 
 def _dim(record: dict[str, Any]) -> str | None:
@@ -198,8 +220,25 @@ def ci_response_to_climate_data(
     )
 
 
-def get_ci_climate_data(settings: WorkerSettings, sites, ssps, years, variables) -> ClimateData:
-    response = fetch_ci_response(settings, sites, ssps, years, variables)
+def get_ci_v1_climate_data(settings: WorkerSettings, sites, ssps, years, variables) -> ClimateData:
+    response, path = fetch_ci_v1_response(settings, sites, ssps, years, variables)
     return ci_response_to_climate_data(
-        response, len(sites), ssps, years, variables, source=f"CI data request ({settings.climate_data_ci_file})"
+        response, len(sites), ssps, years, variables, source=f"CI data request v1 ({path.name})"
     )
+
+
+def get_ci_v2_climate_data(settings: WorkerSettings, sites, ssps, years, variables) -> ClimateData:
+    # v2 marks missing scores with -9999 too (e.g. Monthly_Mean_Precipitation);
+    # they become NaN and the reports show -N/A-.
+    response, path = fetch_ci_v2_response(settings, sites, ssps, years, variables)
+    return ci_response_to_climate_data(
+        response, len(sites), ssps, years, variables, source=f"CI data request v2 ({path.name})"
+    )
+
+
+CI_VERSIONS = {"v1": get_ci_v1_climate_data, "v2": get_ci_v2_climate_data}
+
+
+def get_ci_climate_data(settings: WorkerSettings, sites, ssps, years, variables) -> ClimateData:
+    """Climate data from the CI data request version in CLIMATE_DATA_CI_VERSION."""
+    return CI_VERSIONS[ci_version(settings)](settings, sites, ssps, years, variables)

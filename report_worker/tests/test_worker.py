@@ -240,7 +240,8 @@ def test_mock_climate_api_serves_full_pipeline():
         # Bruno "1 site (quick)": one scenario used to break the website engine
         ("mock", 1, [245], [2005, 2050]),
         # CI sample: missing and all-zero variables, no site information
-        ("ci", 2, [126, 245, 585], [2005, 2030, 2050, 2070]),
+        ("ci_v1", 2, [126, 245, 585], [2005, 2030, 2050, 2070]),
+        ("ci_v2", 2, [126, 245, 585], [2005, 2030, 2050, 2070]),
     ],
 )
 def test_word_reports_from_original_engine(tmp_path, monkeypatch, source, n_sites, ssps, years):
@@ -264,8 +265,8 @@ def test_word_reports_from_original_engine(tmp_path, monkeypatch, source, n_site
     from report_worker.climate_data import get_climate_data
     from report_worker.engine import pdf_generator
 
-    if source == "ci":
-        settings = WorkerSettings(climate_data_ci_file="ci_12v_sample.json", report_basemaps=False)
+    if source.startswith("ci_"):
+        settings = WorkerSettings(climate_data_ci_version=source[3:], report_basemaps=False)
     else:
         settings = WorkerSettings(climate_data_mock=True, report_basemaps=False)
     job = make_job(n_sites)
@@ -359,10 +360,10 @@ def test_word_reports_from_original_engine(tmp_path, monkeypatch, source, n_site
 
 
 def test_ci_response_converts_to_api_shaped_datasets():
-    """CLIMATE_DATA_CI_FILE: the CI sample becomes the same datasets /api/v3/app returns."""
+    """CLIMATE_DATA_CI_VERSION=v1: the CI v1 sample becomes the same datasets /api/v3/app returns."""
     from report_worker.climate_data import get_climate_data
 
-    settings = WorkerSettings(climate_data_ci_file="ci_12v_sample.json")
+    settings = WorkerSettings(climate_data_ci_version="v1")
     sites = make_job(2)["sites"]
     climate = get_climate_data(
         settings, sites, [126, 245, 585], [2005, 2030, 2050, 2070], list(PHYSICAL_RISK_VARIABLES)
@@ -405,8 +406,67 @@ def test_ci_response_converts_to_api_shaped_datasets():
     assert climate.data["Mean_Sea_Level_Rise"].isnull().all()
 
 
-def test_reports_from_ci_response(tmp_path, monkeypatch):
-    """PDF and Word reports build from the CI sample (no site information)."""
+def test_ci_v2_response_converts_to_api_shaped_datasets():
+    """CLIMATE_DATA_CI_VERSION=v2: the CI v2 sample (NZ regional data) becomes the same datasets."""
+    from report_worker.climate_data import get_climate_data
+
+    settings = WorkerSettings(climate_data_ci_version="v2")
+    sites = make_job(1)["sites"]
+    climate = get_climate_data(
+        settings, sites, [126, 245, 585], [2005, 2030, 2050, 2070], list(PHYSICAL_RISK_VARIABLES)
+    )
+    assert "v2" in climate.source
+    missing = {"Heating_Degree_Days", "KBDI_Fire_Risk", "Monthly_Relative_Humidity"}
+    assert set(climate.data.data_vars) == set(PHYSICAL_RISK_VARIABLES) - missing
+    # MetService hindcast values, not v1's
+    cdd = {"point": 0, "pth": 50.0, "ssp": 245, "year": 2050}
+    assert float(climate.data["Cooling_Degree_Days"].sel(**cdd)) == 222.343
+    assert climate.change["Cooling_Degree_Days"].attrs["units"] == "degC*day/year"
+    mmt = {"point": 0, "pth": 50.0, "ssp": 126, "year": 2005}
+    assert float(climate.data["Monthly_Mean_Temperature"].sel(**mmt, month="Jan")) == 18.798
+    # ColName "value" (lower case) is one number a year, as v1's "Value"
+    assert climate.data["Air_Heatwave_Days"].dims == ("point", "pth", "ssp", "year")
+    # Extreme precipitation: 6 durations; ari 100 / 24 h baseline as in v1
+    ep = {"point": 0, "ari": 100, "hrs": 24, "pth": 50.0, "ssp": 245}
+    assert climate.data["hrs"].size == 6
+    assert float(climate.data["Extreme_Precipitation"].sel(**ep, year=2005)) == 93.2
+    # -9999 scores (monthly precipitation) and the baseline-only water level become missing
+    assert climate.score["Monthly_Mean_Precipitation"].isnull().all()
+    assert climate.data["Extreme_Water_Level"].isnull().all()
+
+
+def test_ci_version_setting():
+    from report_worker.ci_data import ci_version
+    from report_worker.climate_data import ClimateDataError
+
+    assert ci_version(WorkerSettings(climate_data_ci_file="ci_v1_12v_sample.json")) == "v1"
+    assert ci_version(WorkerSettings(climate_data_ci_version="V2")) == "v2"
+    with pytest.raises(ClimateDataError):
+        ci_version(WorkerSettings(climate_data_ci_version="v3"))
+
+
+V1_SECTIONS = {
+    "Cooling_Degree_Days",
+    "Extreme_Precipitation",
+    "Extreme_Wind_Speed",
+    "Air_Heatwave_Days",
+    "Monthly_Mean_Precipitation",
+    "Monthly_Mean_Temperature",
+}
+
+
+@pytest.mark.parametrize(
+    "version, sections",
+    [
+        # Sea level and water level all missing inland, days above 35 degC all zero: left out.
+        ("v1", V1_SECTIONS),
+        # v2: days above 35 degC only at the 95th percentile (SSP5-8.5 2070): the
+        # median is all zero, so left out as in the Word report.
+        ("v2", V1_SECTIONS),
+    ],
+)
+def test_reports_from_ci_response(tmp_path, monkeypatch, version, sections):
+    """PDF and Word reports build from each CI version's sample (no site information)."""
     import io
 
     from PIL import Image
@@ -429,26 +489,18 @@ def test_reports_from_ci_response(tmp_path, monkeypatch):
         path.write_bytes(b"%PDF")
 
     monkeypatch.setattr(pdf_generator, "_write_pdf", keep_html)
-    settings = WorkerSettings(climate_data_ci_file="ci_12v_sample.json", report_basemaps=False)
+    settings = WorkerSettings(climate_data_ci_version=version, report_basemaps=False)
     job = make_job(1)
     climate = get_climate_data(
         settings, job["sites"], [126, 245, 585], [2005, 2030, 2050, 2070], list(PHYSICAL_RISK_VARIABLES)
     )
 
     analysis = analyse_site(climate.data, climate.score, climate.change, 0, [126, 245, 585], [2005, 2030, 2050, 2070])
-    # Sea level and water level are all missing inland, days above 35 degC all zero: left out as on the website.
-    assert {i.key for i in analysis.indicators} == {
-        "Cooling_Degree_Days",
-        "Extreme_Precipitation",
-        "Extreme_Wind_Speed",
-        "Air_Heatwave_Days",
-        "Monthly_Mean_Precipitation",
-        "Monthly_Mean_Temperature",
-    }
+    assert {i.key for i in analysis.indicators} == sections
     pdfs = pdf_generator.generate(job, climate, tmp_path / "pdf", settings)
     site_html = next(v for k, v in html.items() if k.startswith("SN01"))
     assert "Extreme Precipitation" in site_html and "Monthly Mean Temperature" in site_html
-    assert "93.20" in site_html  # p50 baseline, ARI 100 / 24 h
+    assert "93.20" in site_html  # p50 baseline, ARI 100 / 24 h (the same in v1 and v2)
     assert len(pdfs) == len(html)
     docs = docx_generator.generate(job, climate, tmp_path / "word")
     assert any(f.name.startswith("SN01") for f in docs)

@@ -107,6 +107,7 @@ module "report_worker_job" {
     CLIMATE_API_INDEX_PATH     = var.climate_api_index_path
     CLIMATE_API_EMAIL          = var.climate_api_email
     CLIMATE_DATA_MOCK          = tostring(var.climate_data_mock)
+    CLIMATE_DATA_CI_VERSION    = var.climate_data_ci_version
     CLIMATE_DATA_CI_FILE       = var.climate_data_ci_file
     CLIMATE_API_ZARR_PATH      = jsonencode(var.climate_api_zarr_paths)
   }

@@ -49,9 +49,13 @@ class WorkerSettings(BaseSettings):
     # from CSRD_Reporting_System_Website's demo mode). For testing until the
     # ClimateHub v3 API is reachable from Azure. Reports carry made-up numbers.
     climate_data_mock: bool = False
-    # A CI data request response (JSON) instead of the climate API: a path, or
-    # the name of a file bundled in report_worker/data (ci_12v_sample.json, the
-    # CI v1 output for Hamilton, 12 variables). Used for every site in the job.
+    # Climate data from a CI data request response (JSON) instead of the climate
+    # API: "v1" or "v2" (the CI data request version), empty for off. Each
+    # version reads its own bundled response (report_worker/data/ci_v1_12v_sample.json,
+    # ci_v2_12v_sample.json: Hamilton, 12 variables) unless climate_data_ci_file
+    # names another one (a path, or a file in report_worker/data). Used for every
+    # site in the job.
+    climate_data_ci_version: str = ""
     climate_data_ci_file: str = ""
 
     # Satellite base maps on the cover (Esri World Imagery tiles).

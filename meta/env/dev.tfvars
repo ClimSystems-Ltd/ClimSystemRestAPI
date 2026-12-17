@@ -18,10 +18,11 @@ report_storage_account_name = "stclimsysreportsmigdev"
 # TODO: set climate_api_url (Azure-reachable v3 API) and climate_api_email,
 # then turn climate_data_mock off.
 climate_data_mock = true
-# CI data request v1 output (Hamilton, the 12 report variables, of which CI
-# returns 9) instead of the synthetic data; it takes precedence over
-# climate_data_mock. Every site gets these values. Empty: back to the mock.
-climate_data_ci_file = "ci_12v_sample.json"
+# CI data request output (Hamilton, the 12 report variables, of which CI
+# returns 9) instead of the synthetic data: "v1" or "v2", each reads its own
+# bundled response. It takes precedence over climate_data_mock. Every site gets
+# these values. Empty: back to the mock.
+climate_data_ci_version = "v2"
 climate_api_url   = ""
 climate_api_email = ""
 

@@ -253,7 +253,9 @@ def analyse_site(
             units=units,
             change_units=change_units,
             monthly=monthly,
-            has_data=bool((da != 0).any()),
+            # As word/report_engine.py: a section only when the median is not all zero
+            # (a non-zero 5th / 95th alone does not count).
+            has_data=bool((da.sel(pth=50, ssp=use_ssps) != 0).any()),
         )
         short = SHORT_NAMES.get(name, name)
 
